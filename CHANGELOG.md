@@ -4,6 +4,19 @@ All notable changes to Family Finance Planner. Versions follow the Android
 `versionName`; the API version is separate and only moves when a route changes
 shape.
 
+## [2.8.0] - 2026-12-03
+
+Signed APK published for this version: `versionCode` 12, `versionName` 2.8.0.
+
+### Fixed
+
+- **The status and navigation bars follow the theme chosen in the app** instead of
+only the phone's own light/dark setting, so Settings → Dark no longer leaves a white
+status bar over a dark page. The page passes its choice to the shell through
+`AndroidBridge.setTheme()` on start-up and on every change, and the shell repaints
+the bars, their icon appearance and the WebView backdrop from it: Android 11+ uses
+`WindowInsetsController` appearance, older releases the system-UI flags.
+
 ## [2.7.0] - 2026-11-12
 
 Web and Worker release. The Android `versionName` is 2.7.0 (`versionCode` 11) for the

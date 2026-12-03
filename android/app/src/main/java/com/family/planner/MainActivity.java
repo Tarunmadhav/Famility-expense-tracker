@@ -105,11 +105,51 @@ public class MainActivity extends Activity {
     // System bar height in CSS pixels, published to the page as --inset-top/--inset-bottom.
     private int insetTopDp;
     private int insetBottomDp;
+    // The colour currently painted behind the bars; the page's own background.
+    private int chromeColor = Color.parseColor("#FAFAF9");
 
     private static boolean isNight(android.content.Context context) {
         return (context.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /**
+     * Paints the window, the system bars and the WebView's backdrop for one theme.
+     *
+     * The phone's night mode is only where the page starts: the planner keeps its
+     * own Light/Dark choice, and a dark page under a white status bar (or the
+     * reverse) is exactly the mismatch Settings → Dark used to leave behind. The
+     * page calls setTheme() whenever its choice changes, so the bars follow what is
+     * on screen rather than the system setting. Must run on the UI thread.
+     */
+    private void applyChrome(boolean night) {
+        chromeColor = Color.parseColor(night ? "#0B0B0C" : "#FAFAF9");
+        getWindow().setStatusBarColor(chromeColor);
+        getWindow().setNavigationBarColor(chromeColor);
+        // Dark icons on a light bar, light icons on a dark one. Android 11+ has a
+        // per-bar appearance control; the older flag pair is the only way before
+        // that. Both are set from the same boolean so they cannot disagree.
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(night ? 0 : mask, mask);
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            int uiFlags = decor.getSystemUiVisibility();
+            if (night) {
+                uiFlags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            } else {
+                uiFlags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            decor.setSystemUiVisibility(uiFlags);
+        }
+        // The WebView's own backdrop shows through during a repaint and under the
+        // bars, so it has to change with the theme too.
+        if (web != null) web.setBackgroundColor(chromeColor);
     }
 
     @Override
@@ -119,25 +159,14 @@ public class MainActivity extends Activity {
         createReminderChannel();
         requestNotificationPermission();
 
-        // The page paints its own light background by default (dark when the phone
-        // is in dark mode), so the window, the system bars and the WebView's own
-        // backdrop all match it. Leaving these navy showed a dark flash before a
-        // light dashboard, and made a system bar of white icons sit on white.
-        final boolean night = isNight(this);
-        final int chrome = Color.parseColor(night ? "#0B0B0C" : "#FAFAF9");
-        getWindow().setStatusBarColor(chrome);
-        getWindow().setNavigationBarColor(chrome);
-        View decor = getWindow().getDecorView();
-        int uiFlags = decor.getSystemUiVisibility();
-        if (night) {
-            uiFlags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        } else {
-            uiFlags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        }
-        decor.setSystemUiVisibility(uiFlags);
+        // Start from the phone's night mode so the very first frame is already in
+        // the right theme; the page corrects it through setTheme() the moment it
+        // knows its own Light/Dark choice, which is what keeps a dark page from
+        // sitting under a light status bar.
+        applyChrome(isNight(this));
 
         web = new WebView(this);
-        web.setBackgroundColor(chrome);
+        web.setBackgroundColor(chromeColor);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -958,6 +987,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String platform() {
             return "android";
+        }
+
+        /**
+         * Makes the status and navigation bars follow the theme chosen in the app
+         * instead of the phone's own light/dark setting. The page calls this on
+         * start-up and on every theme change; anything other than "dark" is light.
+         */
+        @JavascriptInterface
+        public void setTheme(String theme) {
+            final boolean night = "dark".equals(theme);
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    applyChrome(night);
+                }
+            });
         }
 
         /**

@@ -79,6 +79,16 @@ const PROFILE_KEY = 'ffp_profile';
 function applyTheme(theme, persist = true) {
   S.theme = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', S.theme);
+  // The Android shell paints the status and navigation bars, and it starts from the
+  // phone's night mode. Telling it the app's own choice is what stops Dark in
+  // Settings from leaving a light status bar (and the reverse). A browser, or an
+  // older shell, has no bridge method and is simply skipped.
+  try {
+    const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
+    if (bridge && typeof bridge.setTheme === 'function') bridge.setTheme(S.theme);
+  } catch {
+    /* not the app */
+  }
   if (persist) {
     try {
       localStorage.setItem(THEME_KEY, S.theme);
