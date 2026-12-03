@@ -21,7 +21,7 @@ android {
     defaultConfig {
         applicationId = "com.family.planner"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = plannerVersionCode
         versionName = plannerVersionName
         buildConfigField("String", "PLANNER_URL", "\"$plannerApiBaseUrl\"")

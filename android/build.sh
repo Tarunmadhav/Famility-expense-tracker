@@ -51,7 +51,7 @@ APKSIGNER="$(tool apksigner)"
   --auto-add-overlay -R "$OUT/res.zip" \
   --java "$OUT/gen" \
   --min-sdk-version 26 \
-  --target-sdk-version 35 \
+  --target-sdk-version 36 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 
 # Gradle normally generates BuildConfig from plannerApiBaseUrl. This path has no

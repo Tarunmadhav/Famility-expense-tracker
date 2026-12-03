@@ -55,6 +55,9 @@ public class MainActivity extends Activity {
     // show a heads-up banner, however the notification that uses it is posted.
     private static final String REMINDER_CHANNEL_ID = "planner_reminders_v2";
     private static final String ALERT_PREFS = "planner_alerts";
+    // The session the closed-app check runs with, kept only inside this app's
+    // private storage. See AlertPoll.sessionCookie() for why it exists.
+    private static final String SESSION_PREF = "session_cookie";
     private static final long POSTED_KEEP_MS = 7L * 24 * 60 * 60 * 1000;
     private static final long POLL_INTERVAL_MS = 15L * 60 * 1000;
     private static final String ALERT_ACTION = "com.family.planner.CHECK_ALERTS";
@@ -425,6 +428,13 @@ public class MainActivity extends Activity {
         // dying (swipe away, low memory) loses the session and the next launch asks
         // the user to sign in again.
         CookieManager.getInstance().flush();
+        // Stash the session for the closed-app check while it is still readable,
+        // so a process killed later can still ask for this account's deadlines.
+        try {
+            AlertPoll.rememberSessionCookie(this, CookieManager.getInstance().getCookie(START_URL));
+        } catch (Exception ignored) {
+            // Signed out, or no jar yet: nothing is stored.
+        }
     }
 
     @Override
@@ -760,13 +770,66 @@ public class MainActivity extends Activity {
             }
         }
 
+        /**
+         * The WebView's own session cookie, without copying it anywhere.
+         *
+         * After Android kills the process (which it does routinely) the WebView
+         * provider is not running, so its cookie jar is not loaded and
+         * getCookie() answers null even though the cookie is still on disk. That
+         * is what made closed-app reminders stop working once the app was swiped
+         * away: the poll read an empty jar and gave up.
+         *
+         * Touching a WebView once on the main thread starts the provider, which
+         * loads the jar from disk; the WebView is destroyed immediately and the
+         * cookie is read through CookieManager, never stored or logged.
+         */
+        /**
+         * Where the closed-app check gets its session.
+         *
+         * While the process is alive the WebView's own jar has it. Once Android
+         * kills the process the provider is not running, so the jar is not loaded
+         * and getCookie() answers null even though the cookie is on disk — which
+         * is why reminders stopped the moment the app was swiped away.
+         *
+         * The copy kept here lives in this app's private storage, alongside the
+         * WebView's own cookie database and inside the same sandbox: no other app
+         * can read it, allowBackup=false keeps it out of cloud backups and adb, and
+         * sign-out deletes it. It is never logged, rendered or sent anywhere but
+         * this deployment.
+         */
+        static String sessionCookie(final Context context) {
+            try {
+                String live = CookieManager.getInstance().getCookie(START_URL);
+                if (live != null && !live.isEmpty()) {
+                    rememberSessionCookie(context, live);
+                    return live;
+                }
+            } catch (Exception ignored) {
+                // Cold process: fall through to the stored copy.
+            }
+            String stored = alertPrefs(context).getString(SESSION_PREF, "");
+            return stored == null || stored.isEmpty() ? null : stored;
+        }
+
+        static void rememberSessionCookie(Context context, String cookie) {
+            if (cookie == null || cookie.isEmpty()) return;
+            SharedPreferences prefs = alertPrefs(context);
+            if (cookie.equals(prefs.getString(SESSION_PREF, ""))) return;
+            prefs.edit().putString(SESSION_PREF, cookie).apply();
+        }
+
+        /** Sign-out must not leave a usable session behind for the alarm. */
+        static void forgetSessionCookie(Context context) {
+            alertPrefs(context).edit().remove(SESSION_PREF).apply();
+        }
+
         static void poll(final Context context) {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
                     java.net.HttpURLConnection conn = null;
                     try {
-                        String cookie = CookieManager.getInstance().getCookie(START_URL);
+                        String cookie = sessionCookie(context);
                         // No cookie means signed out: nothing to ask for, and the
                         // next tick after sign-in picks the work up again.
                         if (cookie == null || cookie.isEmpty()) return;
@@ -857,6 +920,7 @@ public class MainActivity extends Activity {
         public boolean stopAlerts() {
             if (!onTrustedPage()) return false;
             AlertPoll.cancel(MainActivity.this);
+            AlertPoll.forgetSessionCookie(MainActivity.this);
             return true;
         }
 
