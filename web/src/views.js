@@ -703,11 +703,26 @@ export function formHtml(collection, record, isNew) {
     } else if (f.t === 'date') {
       html += `<input id="${id}" type="date" value="${esc(/^\d{4}-\d{2}-\d{2}/.test(value) ? String(value).slice(0, 10) : '')}">`;
     } else if (f.t === 'time') {
-      // A plain HH:MM box rather than the native picker: on the test phone's
-      // WebView the picker closed with its value dropped, which silently turned
-      // every task into an all-day one and so silenced its reminder. Optional:
-      // left empty the task stays an all-day deadline.
-      html += `<input id="${id}" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="HH:MM" value="${esc(/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : '')}">`;
+      // Two selects rather than <input type="time">: on this WebView the native
+      // picker closed with its value dropped, which silently turned every task
+      // into an all-day one and so silenced its reminder. A picker is still the
+      // right control — nobody types a clock time on a phone — so it is built
+      // from selects the WebView cannot lose. Optional: left empty the task stays
+      // an all-day deadline, and the hidden input is what the form saves.
+      const current = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : '';
+      const [hour, minute] = current ? current.split(':') : ['', ''];
+      const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+      const minutes = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+      // Keep a saved value that is not on the 5-minute grid rather than erase it.
+      if (minute && !minutes.includes(minute)) minutes.push(minute);
+      minutes.sort();
+      html += `<div class="timepick">
+        <input id="${id}" type="hidden" value="${esc(current)}">
+        <select data-time="hour" aria-label="${esc(f.l)} hour"><option value="">Hour</option>${hours.map((h) => `<option${h === hour ? ' selected' : ''}>${h}</option>`).join('')}</select>
+        <span class="tsep" aria-hidden="true">:</span>
+        <select data-time="minute" aria-label="${esc(f.l)} minute"><option value="">Min</option>${minutes.map((m) => `<option${m === minute ? ' selected' : ''}>${m}</option>`).join('')}</select>
+        <button type="button" class="btn s g" data-act="time-clear">Clear</button>
+      </div>`;
     } else if (f.t === 'file') {
       html += `<input id="${id}" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" data-file-field="1"${value ? ` data-file-id="${esc(value)}"` : ''}>
         <div class="filemeta mut" id="filelabel">${value ? 'Attached document' : 'No file attached (max 8 MB)'}</div>

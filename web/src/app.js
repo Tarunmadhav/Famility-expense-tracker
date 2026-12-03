@@ -975,6 +975,17 @@ document.addEventListener('click', async (event) => {
         render();
       });
       return undefined;
+    case 'time-clear': {
+      const box = el.closest('.timepick');
+      if (box) {
+        const hidden = box.querySelector('input[type="hidden"]');
+        if (hidden) hidden.value = '';
+        box.querySelectorAll('select').forEach((s) => {
+          s.value = '';
+        });
+      }
+      return undefined;
+    }
     case 'lock-pin-mode':
       // The keypad is the fallback, so it is asked for rather than shown. The
       // automatic prompt has already had its one attempt by the time this link
@@ -1556,6 +1567,18 @@ document.addEventListener('change', async (event) => {
       /* storage blocked */
     }
     toast(S.lockMinutes ? `Auto-lock after ${S.lockMinutes} min` : 'Auto-lock is off');
+    return;
+  }
+  // The due-time picker: two selects feed one hidden input, which is what the form
+  // saves. A half-filled picker is not a time, so it saves as "no time".
+  if (el && el.hasAttribute && el.hasAttribute('data-time')) {
+    const box = el.closest('.timepick');
+    const hidden = box && box.querySelector('input[type="hidden"]');
+    if (hidden) {
+      const h = box.querySelector('[data-time="hour"]').value;
+      const m = box.querySelector('[data-time="minute"]').value;
+      hidden.value = h && m ? `${h}:${m}` : '';
+    }
     return;
   }
   if (!el.hasAttribute || !el.hasAttribute('data-f')) return;
