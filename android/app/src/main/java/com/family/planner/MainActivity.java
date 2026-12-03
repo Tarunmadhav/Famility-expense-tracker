@@ -832,14 +832,21 @@ public class MainActivity extends Activity {
                         String cookie = sessionCookie(context);
                         // No cookie means signed out: nothing to ask for, and the
                         // next tick after sign-in picks the work up again.
-                        if (cookie == null || cookie.isEmpty()) return;
+                        // The log line records presence and outcome only: never the
+                        // cookie, never a title.
+                        if (cookie == null || cookie.isEmpty()) {
+                            android.util.Log.i("PlannerAlerts", "poll skipped: no session");
+                            return;
+                        }
                         java.net.URL url = new java.net.URL(START_URL + "api/alerts/due");
                         conn = (java.net.HttpURLConnection) url.openConnection();
                         conn.setConnectTimeout(15000);
                         conn.setReadTimeout(15000);
                         conn.setRequestProperty("Cookie", cookie);
                         conn.setRequestProperty("Accept", "application/json");
-                        if (conn.getResponseCode() != 200) return;
+                        int status = conn.getResponseCode();
+                        android.util.Log.i("PlannerAlerts", "poll status=" + status);
+                        if (status != 200) return;
                         StringBuilder text = new StringBuilder();
                         try (java.io.InputStream in = conn.getInputStream();
                              java.io.BufferedReader reader = new java.io.BufferedReader(
@@ -848,6 +855,7 @@ public class MainActivity extends Activity {
                             while ((line = reader.readLine()) != null) text.append(line);
                         }
                         org.json.JSONArray items = new org.json.JSONObject(text.toString()).optJSONArray("items");
+                        android.util.Log.i("PlannerAlerts", "poll items=" + (items == null ? -1 : items.length()));
                         if (items == null) return;
                         for (int i = 0; i < items.length(); i++) {
                             org.json.JSONObject item = items.optJSONObject(i);
