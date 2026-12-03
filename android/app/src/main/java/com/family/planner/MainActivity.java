@@ -106,6 +106,12 @@ public class MainActivity extends Activity {
     private int insetTopDp;
     private int insetBottomDp;
 
+    private static boolean isNight(android.content.Context context) {
+        return (context.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -113,8 +119,25 @@ public class MainActivity extends Activity {
         createReminderChannel();
         requestNotificationPermission();
 
+        // The page paints its own light background by default (dark when the phone
+        // is in dark mode), so the window, the system bars and the WebView's own
+        // backdrop all match it. Leaving these navy showed a dark flash before a
+        // light dashboard, and made a system bar of white icons sit on white.
+        final boolean night = isNight(this);
+        final int chrome = Color.parseColor(night ? "#0B0B0C" : "#FAFAF9");
+        getWindow().setStatusBarColor(chrome);
+        getWindow().setNavigationBarColor(chrome);
+        View decor = getWindow().getDecorView();
+        int uiFlags = decor.getSystemUiVisibility();
+        if (night) {
+            uiFlags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        } else {
+            uiFlags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        decor.setSystemUiVisibility(uiFlags);
+
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0F172A"));
+        web.setBackgroundColor(chrome);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);

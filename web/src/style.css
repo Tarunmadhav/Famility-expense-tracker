@@ -1,5 +1,10 @@
 /* Minimal neutral palette. One accent, hairline borders, no gradients.
-   Light is the default; [data-theme="dark"] flips the tokens. */
+   Light is the default; [data-theme="dark"] flips the tokens.
+
+   The accent is the brand teal from the launcher icon (deep teal on white, a
+   light teal on the dark background): every place that paints --accent does so
+   as a fill with --accent-ink on top, so white-on-teal (4.8:1) and
+   ink-on-light-teal (11:1) both clear AA for the small bold labels used here. */
 
 :root {
   --bg: #fafaf9;
@@ -8,8 +13,13 @@
   --mute: #71717a;
   --line: #e7e5e4;
   --tint: #f4f4f5;
-  --accent: #27272a;
-  --accent-ink: #fafafa;
+  --accent: #0f766e;
+  --accent-ink: #ffffff;
+  --brand: #0f766e;
+  --brand-deep: #1b365d;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
   --ok: #15803d;
   --bad: #b91c1c;
   --warn: #a16207;
@@ -25,8 +35,10 @@
   --mute: #a1a1a6;
   --line: #26262a;
   --tint: #1c1c1f;
-  --accent: #e8e8ea;
-  --accent-ink: #141416;
+  --accent: #2dd4bf;
+  --accent-ink: #04211e;
+  --brand: #2dd4bf;
+  --brand-deep: #0b1220;
   --ok: #4ade80;
   --bad: #f87171;
   --warn: #fbbf24;
@@ -36,6 +48,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Keyboard focus only: a pointer press should not leave a ring behind. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; -webkit-text-size-adjust: 100%; }
 a { color: var(--ink); text-decoration-color: var(--mute); }
 a:hover { text-decoration-color: var(--ink); }
@@ -104,7 +118,7 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 input, select, textarea { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; max-width: 100%; }
 input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--ink) 15%, transparent); outline-offset: 0; border-color: var(--mute); }
 input.search { flex: 1 1 220px; min-width: 160px; }
-.btn { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 13px; font: 600 12.5px inherit; color: var(--accent-ink); background: var(--accent); cursor: pointer; text-decoration: none; display: inline-block; }
+.btn { border: 1px solid var(--accent); border-radius: var(--r-sm); padding: 8px 13px; font: 600 12.5px inherit; color: var(--accent-ink); background: var(--accent); cursor: pointer; text-decoration: none; display: inline-block; }
 .btn:hover { opacity: .88; }
 .btn.wide { width: 100%; padding: 11px; font-size: 13.5px; }
 .btn.s { padding: 3px 8px; font-size: 11px; }
@@ -526,7 +540,7 @@ details.fold > summary .foldmeta { margin-left: auto; }
 .btn.g { box-shadow: none; }
 .btn.g:hover { background: var(--tint); opacity: 1; }
 .btn.s { border-radius: 8px; }
-.btn.wide { border-radius: 12px; }
+.btn.wide { border-radius: var(--r-md); }
 
 /* Inputs: a single quiet well, and a real focus ring instead of a thick outline. */
 input, select, textarea {

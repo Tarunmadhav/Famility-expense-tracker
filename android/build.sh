@@ -24,8 +24,11 @@ VERSION_NAME="$(sed -n 's/^versionName=//p' "$ROOT/android/gradle.properties" | 
 rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$ROOT/android/app/src/main/res/mipmap-xxxhdpi"
 
-# Launcher icon comes from the generated PWA artwork.
+# Launcher icons come from the generated PWA artwork: the flat tile is the
+# pre-26 fallback, and the two layers feed the adaptive icon in mipmap-anydpi-v26.
 cp "$ROOT/web/public/icon-192.png" "$ROOT/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
+cp "$ROOT/web/public/icon-foreground-432.png" "$ROOT/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png"
+cp "$ROOT/web/public/icon-monochrome-432.png" "$ROOT/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png"
 
 echo "build-tools : $BT"
 echo "platform    : $PLATFORM"

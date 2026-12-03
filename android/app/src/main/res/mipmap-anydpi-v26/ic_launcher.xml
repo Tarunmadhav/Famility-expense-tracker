@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher supplies the tile shape, so the icon follows the phone's own
+     mask (circle, squircle, rounded square) instead of shipping a baked-in tile.
+     The foreground is the chart mark on transparency, drawn inside the 66dp
+     safe zone; the monochrome layer is what Android 13+ tints for themed icons. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>
