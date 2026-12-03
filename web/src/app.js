@@ -735,7 +735,15 @@ window.__plannerHide = onAppHidden;
 window.addEventListener('pagehide', onAppHidden);
 
 function onAppVisible() {
-  if (S.view !== 'app' || S.locked) return;
+  if (S.view !== 'app') return;
+  if (S.locked) {
+    // Going Home locks the planner, and the lock screen is painted while the app
+    // is still in the background. A prompt opened then is torn down by the system
+    // on the way back, so it is asked for here, on the screen actually being
+    // looked at. autoPromptBiometric() only fires once per lock.
+    autoPromptBiometric();
+    return;
+  }
   if (S.lockMinutes && Date.now() - lastActive > S.lockMinutes * 60000) return lockNow();
   if (dirtyWhileHidden) {
     dirtyWhileHidden = false;
@@ -1772,6 +1780,9 @@ function autoPromptBiometric() {
   // Once the PIN screen has been asked for, a prompt that appeared on top of it
   // would be a second, unasked-for question.
   if (biometricPrompted || S.lockPinMode) return;
+  // The system cancels a prompt that opens over a backgrounded app, so wait for
+  // the lock screen to be on screen. onAppVisible() asks again when it is.
+  if (document.hidden) return;
   const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
   if (!bridge || typeof bridge.hasBiometric !== 'function' || typeof bridge.promptBiometric !== 'function') return;
   let ready = false;
