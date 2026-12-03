@@ -20,14 +20,15 @@ test('the lock screen offers the fingerprint button only when one is enrolled', 
     globalThis.window.AndroidBridge = { hasBiometric: () => false };
     html = views.lockHtml('');
     assert.ok(!html.includes('bio-unlock'), 'an unenrolled phone must not show the button');
-    assert.match(html, /Set up fingerprint in phone settings to use it here\./);
+    assert.match(html, /No fingerprint or face is set up on this phone/);
 
     globalThis.window.AndroidBridge = { hasBiometric: () => true };
     html = views.lockHtml('');
+    // The lock screen now offers one prompt, not a keypad plus a separate
+    // fingerprint button: the button says Unlock and the OS prompt does the work.
     assert.match(html, /data-act="bio-unlock"/);
-    assert.match(html, />Use fingerprint</);
-    // Primary, not the secondary "g" style it used to carry.
-    assert.match(html, /class="btn bio"/);
+    assert.match(html, /data-act="bio-unlock">Unlock</);
+    assert.match(html, /class="btn wide bio"/);
 
     globalThis.window.AndroidBridge = {
       hasBiometric() {
