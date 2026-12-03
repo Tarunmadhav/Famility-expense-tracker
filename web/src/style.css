@@ -183,6 +183,10 @@ input.search { flex: 1 1 220px; min-width: 160px; }
 .lockbox { width: min(360px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; box-shadow: var(--shadow); }
 .lockbox h2 { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
 .lockbox p { margin: 0 0 14px; font-size: 12px; color: var(--mute); }
+/* One short line under the name, then one button. */
+.locklead { margin: 14px 0 16px; font-size: 13px; line-height: 1.5; color: var(--mute); }
+.lockbox .btn.wide { margin-top: 4px; }
+.lockbox .authswitch { margin-top: 14px; }
 .lockbox input { width: 100%; text-align: center; letter-spacing: .2em; font-size: 16px; padding: 11px; }
 .lockbox .btn { width: 100%; margin-top: 10px; }
 .lockerr { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 8px; }

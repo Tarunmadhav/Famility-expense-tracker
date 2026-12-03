@@ -517,7 +517,17 @@ public class MainActivity extends Activity {
         if (biometricKnown) return biometricEnrolled;
         boolean enrolled = false;
         try {
-            if (Build.VERSION.SDK_INT >= 28) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                // A phone with no fingerprint or face enrolled can still unlock with
+                // its own PIN, pattern or password, so ask the platform for the same
+                // set the prompt allows rather than biometrics alone.
+                android.hardware.biometrics.BiometricManager manager =
+                        (android.hardware.biometrics.BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
+                int allowed = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                        | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+                enrolled = manager != null && manager.canAuthenticate(allowed)
+                        == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS;
+            } else if (Build.VERSION.SDK_INT >= 28) {
                 android.hardware.biometrics.BiometricManager manager =
                         (android.hardware.biometrics.BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
                 enrolled = manager != null && manager.canAuthenticate()
@@ -546,16 +556,22 @@ public class MainActivity extends Activity {
             biometricCancel = new CancellationSignal();
             if (Build.VERSION.SDK_INT >= 28) {
                 BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
-                        .setTitle("Unlock Family Planner")
-                        .setSubtitle("Confirm it is you")
-                        // A visible way out that is not "give up": it lands on the PIN
-                        // form with a readable message, never on a dead screen.
-                        .setNegativeButton("Use PIN", getMainExecutor(), (dialog, which) -> finishBiometric(false));
+                        .setTitle("Unlock Family Finance Planner")
+                        .setSubtitle("Confirm it is you");
                 if (Build.VERSION.SDK_INT >= 30) {
-                    // Strong fingerprint only. The device credential (PIN/pattern) is
-                    // the app's own lock screen, not the platform's, so mixing the two
-                    // here would let the system PIN stand in for the planner session.
-                    builder.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG);
+                    // Face, fingerprint, or the phone's own lock-screen PIN, pattern or
+                    // password. The platform refuses a negative button once the device
+                    // credential is allowed, so the way out is the system's own cancel:
+                    // that answer reaches the page as a failure, which offers the
+                    // planner PIN and Forgot PIN instead of a dead screen.
+                    builder.setAllowedAuthenticators(
+                            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                    | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                } else {
+                    // BiometricPrompt only learned about the device credential in API
+                    // 30, so 28-29 gets the fingerprint/face prompt plus this button.
+                    builder.setNegativeButton("Use planner PIN", getMainExecutor(),
+                            (dialog, which) -> finishBiometric(false));
                 }
                 BiometricPrompt prompt = builder.build();
                 prompt.authenticate(biometricCancel, getMainExecutor(),

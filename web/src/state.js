@@ -67,6 +67,9 @@ export const S = {
   theme: 'light',
   lockMinutes: 5,
   locked: false,
+  // The planner PIN keypad is the fallback, not the way in: it stays off screen
+  // until the lock screen is asked for it.
+  lockPinMode: false,
   // Profiles and their roles come from the server on every load; the client only
   // mirrors them so the switcher can render, never to decide access.
   profiles: [],

@@ -2,6 +2,7 @@
 
 import { COLLECTIONS } from './entities.js';
 import { deadlineItems } from './deadlines.js';
+import { lockMode } from './lockmode.js';
 
 /*
  * Closed-app push needs Firebase Cloud Messaging, which needs
@@ -768,12 +769,13 @@ export function lockDots(count = 0) {
 }
 
 export function lockHtml(message = '') {
+  // A phone that cannot ask the system goes straight to the PIN: a fingerprint
+  // button that cannot succeed would be the only way off the lock screen.
+  const { showPin: pinMode, lead } = lockMode(biometricState(), S.lockPinMode);
   return `<div class="lockwrap"><div class="lockbox">
     <div class="brand"><span class="logo">₹</span><div><h1>Family Finance Planner</h1><div class="mut">Locked after inactivity</div></div></div>
-    <h2>Unlock to continue</h2>
-    <p>Your data was cleared from this screen while it was locked.</p>
-    ${biometricButtonHtml()}
-    <form id="lockfrm">
+    <p class="locklead">${esc(lead)}</p>
+    ${pinMode ? `<form id="lockfrm">
       <!-- The PIN is typed on the app's own keypad, not the OS keyboard: a numeric
            PIN box summoned a full QWERTY keyboard on a phone, which is slower and
            hides half the screen. The input stays for password managers and for a
@@ -786,10 +788,13 @@ export function lockHtml(message = '') {
         <button type="button" class="key" data-act="lock-key" data-key="0">0</button>
         <button type="button" class="key" data-act="lock-key" data-key="back" aria-label="Delete">⌫</button>
       </div>
-      <button class="btn">Unlock</button></form>
+      <button class="btn wide">Unlock</button></form>` : '<button class="btn wide bio" data-act="bio-unlock">Unlock</button>'}
     <div class="lockerr" id="lockerr">${esc(message)}</div>
-    <p class="authswitch"><button class="linkbtn" data-act="lock-forgot">Forgot PIN?</button><br>
-      <button class="linkbtn" data-act="lock-password">Use password instead</button></p>
+    <p class="authswitch">
+      ${pinMode
+        ? '<button class="linkbtn" data-act="lock-password">Use password instead</button>'
+        : '<button class="linkbtn" data-act="lock-pin-mode">Use planner PIN</button>'}
+      <button class="linkbtn" data-act="lock-forgot">Forgot PIN?</button></p>
     <form id="lockpwfrm" style="display:none">
       <div class="fld"><label for="lockemail">Email</label><input id="lockemail" type="email" autocomplete="username"></div>
       <div class="fld"><label for="lockpass">Password</label><input id="lockpass" type="password" autocomplete="current-password"></div>
@@ -798,23 +803,23 @@ export function lockHtml(message = '') {
 }
 
 /**
- * The Android shell can check a fingerprint or face on the device. Node has no
- * bridge, and a browser has none either, so this is asked per render and never
- * assumed. A throw from the bridge just means "no button".
+ * How this device can prove who is holding it.
+ *
+ * 'ready'  — the Android shell has a system credential to ask for: a fingerprint,
+ *            face unlock, or the phone's own PIN, pattern or password.
+ * 'none'   — the shell is here but nothing is enrolled, so offering a prompt would
+ *            dead-end and the planner PIN is the only way in.
+ * 'no-bridge' — a browser or an older build: there is nothing to ask.
+ *
+ * Asked per render and never assumed; a throw from the bridge means 'no-bridge'.
  */
-function biometricButtonHtml() {
+function biometricState() {
   try {
     const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
-    if (!bridge || typeof bridge.hasBiometric !== 'function') return '';
-    if (!bridge.hasBiometric()) {
-      // Nothing enrolled: say what to do instead of offering a button that would
-      // dead-end, and never claim the phone can unlock by itself.
-      return '<p class="hint mut">Set up fingerprint in phone settings to use it here.</p>';
-    }
-    // The fastest way in on a phone that has a credential enrolled, so it leads.
-    return '<button class="btn bio" data-act="bio-unlock">Use fingerprint</button>';
+    if (!bridge || typeof bridge.hasBiometric !== 'function') return 'no-bridge';
+    return bridge.hasBiometric() ? 'ready' : 'none';
   } catch {
-    return '';
+    return 'no-bridge';
   }
 }
 

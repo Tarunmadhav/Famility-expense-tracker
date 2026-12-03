@@ -7,6 +7,7 @@ import * as views from './views.js';
 import * as shell from './shell.js';
 import * as dashboard from './dashboard.js';
 import { createBackupFile, readBackupFile, restorePayload } from './backup.js';
+import { lockFailureMessage } from './lockmode.js';
 import {
   alertDigestText,
   buildICS,
@@ -966,6 +967,12 @@ document.addEventListener('click', async (event) => {
         render();
       });
       return undefined;
+    case 'lock-pin-mode':
+      // The keypad is the fallback, so it is asked for rather than shown. The
+      // automatic prompt has already had its one attempt by the time this link
+      // is visible.
+      S.lockPinMode = true;
+      return render();
     case 'lock-password': {
       const form = document.getElementById('lockpwfrm');
       if (form) form.style.display = 'block';
@@ -1166,7 +1173,7 @@ document.addEventListener('click', async (event) => {
         window.__plannerBiometric = null;
         if (timer) clearTimeout(timer);
         if (!ok) {
-          S.lockError = 'Not recognised. Use your PIN instead.';
+          S.lockError = lockFailureMessage('cancelled');
           render();
           return;
         }
@@ -1177,7 +1184,7 @@ document.addEventListener('click', async (event) => {
           // Offline or the server is unreachable: fail closed, keep the lock, and
           // offer the PIN. Sending somebody to the sign-in screen on a dropped
           // signal would lose the session for no reason.
-          S.lockError = 'Could not reach the server. Use your PIN instead.';
+          S.lockError = lockFailureMessage('offline');
           render();
           return;
         }
@@ -1200,7 +1207,7 @@ document.addEventListener('click', async (event) => {
       // back to the PIN instead of leaving a dead lock screen.
       timer = setTimeout(() => {
         finish(false);
-        S.lockError = 'The fingerprint prompt did not answer. Use your PIN.';
+        S.lockError = lockFailureMessage('timeout');
         render();
       }, 90_000);
       try {
@@ -1208,7 +1215,7 @@ document.addEventListener('click', async (event) => {
           settled = true;
           clearTimeout(timer);
           window.__plannerBiometric = null;
-          S.lockError = 'No fingerprint or face is set up on this phone. Use your PIN.';
+          S.lockError = lockFailureMessage('no-credential');
           render();
         }
       } catch {
@@ -1762,7 +1769,9 @@ function updateLockDots(count) {
 let biometricPrompted = false;
 
 function autoPromptBiometric() {
-  if (biometricPrompted) return;
+  // Once the PIN screen has been asked for, a prompt that appeared on top of it
+  // would be a second, unasked-for question.
+  if (biometricPrompted || S.lockPinMode) return;
   const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
   if (!bridge || typeof bridge.hasBiometric !== 'function' || typeof bridge.promptBiometric !== 'function') return;
   let ready = false;
@@ -1786,6 +1795,7 @@ function lockNow() {
   if (S.locked) return;
   S.locked = true;
   S.lockError = '';
+  S.lockPinMode = false;
   // The lock is enforced on this device: the screen is replaced and the data in
   // memory is dropped. The server session is deliberately kept, because hiding the
   // app happens on every Home press and revoking there signed the user out
@@ -1822,10 +1832,10 @@ async function unlock(credentials) {
   } catch (err) {
     S.lockError =
       err.status === 429
-        ? 'Too many attempts. Wait 15 minutes.'
+        ? lockFailureMessage('lockout')
         : err.status === 403
-          ? 'This account has no PIN. Use the email and password option.'
-          : err.message || 'That PIN or password is incorrect';
+          ? lockFailureMessage('no-pin')
+          : err.message || lockFailureMessage('bad-secret');
     render();
     return;
   }
