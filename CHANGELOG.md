@@ -4,6 +4,43 @@ All notable changes to Family Finance Planner. Versions follow the Android
 `versionName`; the API version is separate and only moves when a route changes
 shape.
 
+## [2.9.0] - 2026-12-08
+
+Signed APK published for this version: `versionCode` 14, `versionName` 2.9.0.
+
+### Fixed
+
+- **The app no longer crashes on launch.** 2.8.0 asked `Window` for its insets
+  controller before the activity had a decor view, and `PhoneWindow` dereferences a
+  null `mDecor` there: every start threw `NullPointerException` in `applyChrome`.
+  The controller now comes from the decor view, the call tolerates a window that is
+  not attached yet, and the remembered theme is re-applied in
+  `onWindowFocusChanged`, so the bars still match the page on the first frame.
+
+### Changed
+
+- **A contemporary interface.** Every emoji glyph in the chrome was replaced by a
+  drawn SVG icon set (`web/src/icons.js`): the sidebar, profile switcher, top bar,
+  tab bar, table actions, pagination and file links now share one 1.8px stroke
+  weight instead of mixing emoji, arrows and text symbols.
+- **The phone gets a floating tab bar.** On screens under 900px the bar is a
+  rounded, translucent pill inset from the edges, with the accent `+` raised and
+  the active item tinted, instead of a full-width strip pinned to the bottom.
+- **One primary accent instead of a colour per table.** “Add”, “Save” and “Add
+  member” were painted in each collection's old colour (orange for expenses,
+  purple for family, and so on); they now use the single brand accent, and the
+  section headings that were coloured slabs are quiet labelled rules with an
+  accent tick.
+- **Metrics read as numbers, not boxes.** KPI cards lost the three-pixel colour
+  bar; a small tinted dot names the metric, the value is larger with tabular
+  numerals and tighter tracking, and the card lifts on hover.
+- **Surface passes.** Softer radii (18px cards, 22px sheets), a restrained shadow
+  scale, a translucent blurred top bar, tinted active navigation, calmer chips
+  and badges, pill-shaped secondary buttons, and an accent-only chart palette so
+  the first series matches the brand.
+- The first paint, theme colour and splash now use the same tokens as the app, so
+  a light splash no longer flashes navy before the dashboard.
+
 ## [2.8.0] - 2026-12-03
 
 Signed APK published for this version: `versionCode` 12, `versionName` 2.8.0.

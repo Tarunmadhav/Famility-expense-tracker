@@ -160,10 +160,10 @@ function familyDash() {
     </section>
 
     <div class="stats">
-      ${kpi('Monthly income', money(k.income), 'planned vs actual in Budget', 'budget', '#15803d')}
-      ${kpi('Monthly spend', money(k.expenses), 'excluding logged daily spend', 'budget', '#c2410c')}
-      ${kpi('Surplus', money(k.surplus), `${(k.surplus >= 0 ? 'saving' : 'deficit')} this month`, 'budget', k.surplus >= 0 ? '#1d4ed8' : '#b91c1c')}
-      ${kpi('Unpaid bills', money(k.unpaid), `${(S.db.payments || []).filter((p) => p.status !== 'Paid').length} awaiting payment`, 'payments', '#6d28d9')}
+      ${kpi('Monthly income', money(k.income), 'planned vs actual in Budget', 'budget', '#0f766e')}
+      ${kpi('Monthly spend', money(k.expenses), 'excluding logged daily spend', 'budget', '#f59e0b')}
+      ${kpi('Surplus', money(k.surplus), `${(k.surplus >= 0 ? 'saving' : 'deficit')} this month`, 'budget', k.surplus >= 0 ? '#0ea5e9' : '#ef4444')}
+      ${kpi('Unpaid bills', money(k.unpaid), `${(S.db.payments || []).filter((p) => p.status !== 'Paid').length} awaiting payment`, 'payments', '#7c3aed')}
     </div>
 
     <div class="split wide">
@@ -263,10 +263,10 @@ function officeDash() {
     </section>
 
     <div class="stats">
-      ${kpi('This month', money(spend), `${thisMonth.length} entries`, 'expenses', '#334155')}
-      ${kpi('Awaiting payment', money(unpaid), 'unpaid entries', 'expenses', '#b91c1c')}
+      ${kpi('This month', money(spend), `${thisMonth.length} entries`, 'expenses', '#475569')}
+      ${kpi('Awaiting payment', money(unpaid), 'unpaid entries', 'expenses', '#ef4444')}
       ${kpi('Open tasks', tasks.length, 'not completed', 'diary', '#0f766e')}
-      ${kpi('Directory', contacts, 'business contacts', 'contacts', '#6d28d9')}
+      ${kpi('Directory', contacts, 'business contacts', 'contacts', '#7c3aed')}
     </div>
 
     <div class="split wide">
@@ -330,10 +330,10 @@ function personalDash() {
     </section>
 
     <div class="stats">
-      ${kpi('This month', money(spend), `${thisMonth.length} entries`, 'expenses', '#6d28d9')}
-      ${kpi('Awaiting payment', money(unpaid), 'unpaid entries', 'expenses', '#b91c1c')}
+      ${kpi('This month', money(spend), `${thisMonth.length} entries`, 'expenses', '#7c3aed')}
+      ${kpi('Awaiting payment', money(unpaid), 'unpaid entries', 'expenses', '#ef4444')}
       ${kpi('Open tasks', tasks.length, 'personal to-dos', 'diary', '#0f766e')}
-      ${kpi('Subscriptions', money(subs), 'per month', 'subscriptions', '#7c3aed')}
+      ${kpi('Subscriptions', money(subs), 'per month', 'subscriptions', '#f59e0b')}
     </div>
 
     <div class="split wide">

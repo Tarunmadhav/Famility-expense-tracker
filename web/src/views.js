@@ -2,6 +2,7 @@
 
 import { COLLECTIONS } from './entities.js';
 import { deadlineItems } from './deadlines.js';
+import { icon } from './icons.js';
 import { lockMode } from './lockmode.js';
 
 /*
@@ -179,7 +180,7 @@ export function updateBannerHtml() {
 
 function cellHtml(field, value) {
   if (field.t === 'file') {
-    return value ? `<td class="filecell"><a href="/api/files/${esc(value)}" target="_blank" rel="noopener" title="Open attachment">📎</a></td>` : '<td class="mut">—</td>';
+    return value ? `<td class="filecell"><a href="/api/files/${esc(value)}" target="_blank" rel="noopener" title="Open attachment">${icon('clip')}</a></td>` : '<td class="mut">—</td>';
   }
   if (field.t === 'money') return `<td class="num">${value === '' || value == null ? '' : money(value)}</td>`;
   if (field.t === 'pct') return `<td class="num">${value === '' || value == null ? '' : `${(num(value) * 100).toFixed(2)}%`}</td>`;
@@ -282,7 +283,7 @@ export function tableView(collection) {
     const rels = [...new Set((S.db.contacts || []).map((c) => c.rel).filter(Boolean))].sort();
     html += `<select data-f="rel"><option value="">All relationships</option>${rels.map((r) => `<option${S.filter.rel === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
   }
-  html += `<button class="btn" style="background:${def.dark}" data-act="add" data-ek="${collection}">+ Add</button><button class="btn g" data-act="csv" data-ek="${collection}">Export</button><button class="btn g" data-act="template" data-ek="${collection}">Template</button><button class="btn g" data-act="impcsv" data-ek="${collection}">Import</button>`;
+  html += `<button class="btn" data-act="add" data-ek="${collection}">${icon('plus')} Add</button><button class="btn g" data-act="csv" data-ek="${collection}">Export</button><button class="btn g" data-act="template" data-ek="${collection}">Template</button><button class="btn g" data-act="impcsv" data-ek="${collection}">Import</button>`;
   html += `<span class="mut right">${total.toLocaleString('en-IN')} row${total === 1 ? '' : 's'}</span></div>`;
 
   // Fields of type 'hidden' carry the derived UTC instant; they are the same
@@ -302,12 +303,12 @@ export function tableView(collection) {
     computedColumns(collection, r).forEach((c) => { html += `<td${c.badge ? '' : ' class="num"'}>${c.badge ? stat(c.v) : esc(c.v === '' ? '' : c.v)}</td>`; });
     html += '<td class="act">';
     if (DONE_BUTTON[collection] && r.status !== DONE_BUTTON[collection]) {
-      html += `<button class="btn s ok" data-act="done" data-ek="${collection}" data-id="${esc(r.id)}">✓ ${collection === 'diary' ? 'Done' : 'Paid'}</button> `;
+      html += `<button class="btn s ok" data-act="done" data-ek="${collection}" data-id="${esc(r.id)}">${icon('check')} ${collection === 'diary' ? 'Done' : 'Paid'}</button> `;
     }
     if ((collection === 'payments' || collection === 'diary' || collection === 'insurance')) {
-      html += `<a class="btn s g" target="_blank" rel="noopener" href="${esc(googleCalendarLink(collection, r))}">📅</a> `;
+      html += `<a class="btn s g" target="_blank" rel="noopener" title="Add to calendar" aria-label="Add to calendar" href="${esc(googleCalendarLink(collection, r))}">${icon('calendar')}</a> `;
     }
-    html += `<button class="btn s g" data-act="edit" data-ek="${collection}" data-id="${esc(r.id)}">Edit</button> <button class="btn s r" data-act="del" data-ek="${collection}" data-id="${esc(r.id)}">✕</button></td></tr>`;
+    html += `<button class="btn s g" data-act="edit" data-ek="${collection}" data-id="${esc(r.id)}">Edit</button> <button class="btn s r" data-act="del" data-ek="${collection}" data-id="${esc(r.id)}" aria-label="Delete row">${icon('close')}</button></td></tr>`;
   });
   if (!visible.length) {
     html += `<tr><td colspan="${cols.length + (COMPUTED_HEADERS[collection] || []).length + 1}" class="mut">No rows</td></tr>`;
@@ -319,13 +320,13 @@ export function tableView(collection) {
   }
 
   if (pages > 1) {
-    html += `<div class="pg"><button class="btn s g" data-act="pg" data-ek="${collection}" data-d="-1">◀</button> Page ${page + 1} / ${pages} <button class="btn s g" data-act="pg" data-ek="${collection}" data-d="1">▶</button></div>`;
+    html += `<div class="pg"><button class="btn s g" data-act="pg" data-ek="${collection}" data-d="-1" aria-label="Previous page">${icon('left')}</button> Page ${page + 1} / ${pages} <button class="btn s g" data-act="pg" data-ek="${collection}" data-d="1" aria-label="Next page">${icon('right')}</button></div>`;
   }
   return html;
 }
 
 export function budgetView() {
-  return `<div class="bar" style="background:#15803D">INCOME STREAMS</div>${tableView('budgetIn')}<div class="bar" style="background:#B91C1C">MONTHLY EXPENSES &amp; COMMITMENTS</div>${tableView('budgetEx')}`;
+  return `<div class="bar">Income streams</div>${tableView('budgetIn')}<div class="bar">Monthly expenses &amp; commitments</div>${tableView('budgetEx')}`;
 }
 
 /* --------------------------------------------------------------- settings */
@@ -548,7 +549,7 @@ export function settingsView() {
          <p class="mut">Tasks with a due time are mirrored into a calendar this app creates. Nothing is written until that Google client exists on the deployment.</p>`
       : `<p class="mut" style="margin-top:0">Tasks with a due time appear in a calendar called <b>Family Finance Planner</b>. The calendar.app.created scope means the app only sees and changes the calendar it created.</p>
          ${S.calendarSync.linked && S.calendarSync.failed ? `<div class="mrow"><span>Gave up after 5 tries</span><b>${Number(S.calendarSync.failed)}</b></div>` : ''}
-         ${S.calendarSync.lastError ? `<p class="hint mut" style="color:#b91c1c">Last sync error: ${esc(S.calendarSync.lastError)}</p>` : ''}
+         ${S.calendarSync.lastError ? `<p class="hint mut" style="color:var(--bad)">Last sync error: ${esc(S.calendarSync.lastError)}</p>` : ''}
          <div class="tools" style="margin-top:10px">${
            S.calendarSync.linked
              ? '<button class="btn g" data-act="calendar-unlink">Disconnect</button>'
@@ -734,7 +735,7 @@ export function formHtml(collection, record, isNew) {
     }
     html += '</div>';
   });
-  html += `<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn" style="background:${def.dark}">Save</button></div></form></div></div>`;
+  html += `<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn">Save</button></div></form></div></div>`;
   return html;
 }
 
@@ -765,7 +766,7 @@ export function quickEntryHtml() {
       <div class="fld"><label for="q_cat">Category</label><input id="q_cat" type="text" placeholder="Groceries"></div>
       <div class="fld"><label for="q_note">Note</label><input id="q_note" type="text" placeholder="Optional"></div>
       <div class="fld"><label for="q_book">Book</label><select id="q_book">${options}</select></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn" style="background:${COLLECTIONS.expenses.dark}">Save</button></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn">Save</button></div>
     </form></div></div>`;
 }
 
@@ -982,7 +983,7 @@ function memberCard(m) {
     <div class="memberlinks">
       ${m.mobile ? `<a class="btn s g" href="tel:${esc(String(m.mobile).replace(/\s/g, ''))}">Call</a>` : ''}
       <button class="btn s g" data-act="edit" data-ek="family" data-id="${esc(m.id)}">Edit</button>
-      <button class="btn s r" data-act="del" data-ek="family" data-id="${esc(m.id)}">✕</button>
+      <button class="btn s r" data-act="del" data-ek="family" data-id="${esc(m.id)}" aria-label="Remove member">${icon('close')}</button>
     </div>
   </div>`;
 }
@@ -1014,7 +1015,7 @@ export function subscriptionsView() {
     ['YEARLY COST', money(monthly * 12), '#6D28D9'],
     ['NEXT RENEWAL', soonest ? `${daysTo(soonest.nextDue)}d · ${esc(soonest.service)}` : '-', '#0F766E'],
   ];
-  return `<div class="bar" style="background:#7C3AED">SUBSCRIPTION OVERVIEW</div>
+  return `<div class="bar">Subscription overview</div>
     <div class="grid kpis">${cards.map((c) => `<div class="kpi" style="--c:${c[2]}"><div class="l">${c[0]}</div><div class="v">${c[1]}</div></div>`).join('')}</div>
     ${watch('RENEWING SOON', '#7C3AED', '#EDE9FE', ['Service', 'Plan', 'Amount', 'Cycle', 'Next renewal', 'In (days)'], upcoming.map((s) => [esc(s.service), esc(s.plan), money(s.amount), esc(s.cycle), dfmt(s.nextDue), daysTo(s.nextDue)]))}
     <div class="card" style="margin-top:12px"><h2>All subscriptions</h2>${tableView('subscriptions')}</div>`;
@@ -1023,7 +1024,7 @@ export function subscriptionsView() {
 export function familyView() {
   const members = S.db.family || [];
   return `<div class="card"><div class="tools"><h2 style="margin:0">Family members</h2>
-      <button class="btn" style="background:${COLLECTIONS.family.dark}" data-act="add" data-ek="family">+ Add member</button>
+      <button class="btn" data-act="add" data-ek="family">${icon('plus')} Add member</button>
       <button class="btn g" data-act="csv" data-ek="family">Export</button>
       <button class="btn g" data-act="template" data-ek="family">Template</button>
       <button class="btn g" data-act="impcsv" data-ek="family">Import</button>

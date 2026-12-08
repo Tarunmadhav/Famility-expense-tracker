@@ -107,6 +107,9 @@ public class MainActivity extends Activity {
     private int insetBottomDp;
     // The colour currently painted behind the bars; the page's own background.
     private int chromeColor = Color.parseColor("#FAFAF9");
+    // The theme the bars are meant to show, so the icon appearance can be applied
+    // again once the window is attached (see onWindowFocusChanged).
+    private boolean chromeNight;
 
     private static boolean isNight(android.content.Context context) {
         return (context.getResources().getConfiguration().uiMode
@@ -124,21 +127,28 @@ public class MainActivity extends Activity {
      * on screen rather than the system setting. Must run on the UI thread.
      */
     private void applyChrome(boolean night) {
+        chromeNight = night;
         chromeColor = Color.parseColor(night ? "#0B0B0C" : "#FAFAF9");
         getWindow().setStatusBarColor(chromeColor);
         getWindow().setNavigationBarColor(chromeColor);
         // Dark icons on a light bar, light icons on a dark one. Android 11+ has a
         // per-bar appearance control; the older flag pair is the only way before
         // that. Both are set from the same boolean so they cannot disagree.
+        //
+        // The controller comes from the decor view, not from Window: before the
+        // activity has a decor view (the first call in onCreate) PhoneWindow's own
+        // getInsetsController() dereferences a null mDecor and throws, which crashed
+        // the app on launch. The view's method just answers null until the window is
+        // attached; onWindowFocusChanged re-applies it once that has happened.
+        View decor = getWindow().getDecorView();
         if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            android.view.WindowInsetsController controller = decor.getWindowInsetsController();
             if (controller != null) {
                 int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                         | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                 controller.setSystemBarsAppearance(night ? 0 : mask, mask);
             }
         } else {
-            View decor = getWindow().getDecorView();
             int uiFlags = decor.getSystemUiVisibility();
             if (night) {
                 uiFlags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -150,6 +160,16 @@ public class MainActivity extends Activity {
         // The WebView's own backdrop shows through during a repaint and under the
         // bars, so it has to change with the theme too.
         if (web != null) web.setBackgroundColor(chromeColor);
+    }
+
+    /**
+     * The bar colours are set in onCreate, but the icon appearance needs an
+     * attached window: re-apply the remembered theme the first time this activity
+     * gets focus so the bars match the page on the very first frame. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyChrome(chromeNight);
     }
 
     @Override

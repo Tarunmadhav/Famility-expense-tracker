@@ -2,7 +2,10 @@
 
 import { compact, esc, money } from './format.js';
 
-export const PAL = ['#1D4ED8', '#C2410C', '#15803D', '#6D28D9', '#B91C1C', '#0F766E', '#BE185D', '#B54708'];
+// One coordinated series palette: teal first so the brand colour reads as the
+// primary number, then cool and warm alternates that stay distinct in both
+// themes and in print.
+export const PAL = ['#0F766E', '#0EA5E9', '#F59E0B', '#7C3AED', '#EF4444', '#14B8A6', '#EC4899', '#64748B'];
 
 export function barChart(title, cats, series, horiz = false) {
   const W = 520;
