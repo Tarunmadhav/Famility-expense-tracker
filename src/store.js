@@ -924,6 +924,25 @@ export async function updatePin(env, userId, pin) {
   return user.id;
 }
 
+
+/**
+ * Reset one account's PIN after the caller proves the email and password.
+ *
+ * No reset screen exists yet, so nothing in web/ calls this. It stays guarded rather
+ * than removed: the route beside it owns the lockout, the failure counting and the
+ * session sweep, and this function answers only "did those credentials own that
+ * account". It never touches another account: verifyPassword resolves the row.
+ */
+export async function resetPinWithCredentials(env, email, password, newPin) {
+  const user = await verifyPassword(env, email, password);
+  if (!user) return null;
+  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+  const hash = await derivePin(newPin, salt, PBKDF2_ITERATIONS);
+  await env.DB.prepare(`UPDATE users SET pin_hash = ?, pin_salt = ?, iterations = ? WHERE id = ?`)
+    .bind(hash, salt, PBKDF2_ITERATIONS, user.id)
+    .run();
+  return user.id;
+}
 export async function listSessions(env, userId) {
   const res = await env.DB.prepare(
     `SELECT id, created_at, expires_at, ua FROM sessions WHERE user_id = ? ORDER BY created_at DESC`,

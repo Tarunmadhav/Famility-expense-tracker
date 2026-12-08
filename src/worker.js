@@ -53,6 +53,7 @@ import {
   markRead,
   pruneChanges,
   recordAuthFailure,
+  resetPinWithCredentials,
   seedDatabase,
   setMeta,
   sweep,
@@ -846,6 +847,35 @@ async function handleApi(request, env, ctx, url) {
     const token = await createSession(env, user.id, request);
     await audit(env, { action: 'auth.login', actor: user.id, detail: body.email ? 'password' : 'pin' });
     return json({ ok: true, user }, 200, { 'Set-Cookie': sessionCookie(token, url) });
+  }
+
+  // Reset the household PIN with the account email and password. Callable while
+  // signed out, so it carries exactly what /api/auth/login carries: same-origin,
+  // the per-IP lockout and the failed-attempt counter. Every other session for the
+  // account is dropped, because a PIN reset is what someone does when the old PIN
+  // may be in the wrong hands.
+  if (path === '/api/auth/reset-pin' && method === 'POST') {
+    if (!sameOrigin(request, url)) throw new HttpError(403, 'Cross-origin request blocked');
+    const ip = clientIp(request);
+    if (await isLockedOut(env, ip)) {
+      throw new HttpError(429, 'Too many attempts. Wait 15 minutes and try again.');
+    }
+    const body = await readJson(request);
+    const email = String(body.email || '').trim();
+    const password = String(body.password || '');
+    const newPin = String(body.newPin || '');
+    if (!email || !password) throw new HttpError(400, 'Email and password are required');
+    if (!PIN_RE.test(newPin)) throw new HttpError(400, 'PIN must be 4-12 digits');
+    const userId = await resetPinWithCredentials(env, email, password, newPin);
+    if (!userId) {
+      await recordAuthFailure(env, ip);
+      await audit(env, { action: 'auth.reset_pin_failed' });
+      throw new HttpError(401, 'Email or password is incorrect');
+    }
+    await clearAuthFailures(env, ip);
+    await deleteUserSessions(env, userId, null);
+    await audit(env, { action: 'auth.reset_pin', actor: userId });
+    return json({ ok: true });
   }
 
   // Forgot PIN / password: a single-use recovery code is the only proof accepted
