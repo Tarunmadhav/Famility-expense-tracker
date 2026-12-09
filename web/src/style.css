@@ -202,11 +202,51 @@ input.search { flex: 1 1 220px; min-width: 160px; }
 .lockbox .btn.wide { margin-top: 4px; }
 .lockbox .authswitch { margin-top: 14px; }
 
-/* Due-time picker: one native clock field and a Clear button, sized so a thumb
-   can hit them. */
+/* Due-time picker: a button with a drawn clock, and a Clear button. */
 .timepick { display: flex; align-items: center; gap: 6px; width: 100%; }
-.timepick input[type="time"] { flex: 1 1 auto; min-width: 0; min-height: 44px; }
 .timepick .btn { flex: 0 0 auto; margin: 0; }
+.timebtn {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; display: flex; align-items: center;
+  gap: 10px; padding: 0 12px; font: inherit; font-weight: 600; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm);
+}
+/* A clock face, drawn with borders: a ring and two hands, no image to load. */
+.clockicon {
+  position: relative; flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%;
+  border: 2px solid currentColor; opacity: .75;
+}
+.clockicon::before, .clockicon::after {
+  content: ""; position: absolute; left: 50%; top: 50%; background: currentColor;
+  transform-origin: 50% 0; border-radius: 1px;
+}
+.clockicon::before { width: 2px; height: 6px; margin-left: -1px; transform: rotate(0deg); }
+.clockicon::after { width: 2px; height: 5px; margin-left: -1px; transform: rotate(120deg); }
+
+/* The dial paints over the open form, on its own layer above the modal. */
+#clocksheet { position: relative; z-index: 70; }
+#clocksheet:empty { display: none; }
+
+/* The dial: numbers on a ring, hours inside and minutes outside. */
+.clockhead { display: flex; align-items: baseline; gap: 2px; margin: 4px 0 2px; }
+.clockpart {
+  font: inherit; font-size: 40px; font-weight: 700; line-height: 1.1; padding: 2px 8px;
+  color: var(--mute); background: none; border: 0; border-radius: var(--r-sm);
+}
+.clockpart.on { color: var(--accent); background: var(--tint); }
+.clocksep { font-size: 34px; font-weight: 700; color: var(--mute); }
+.clockpick .face {
+  position: relative; width: 280px; height: 280px; max-width: 82vw; max-height: 82vw;
+  margin: 6px auto 8px; border-radius: 50%; background: var(--tint); border: 1px solid var(--line);
+}
+.clockpick .num {
+  position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
+  display: grid; place-items: center; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--ink); background: none; border: 0;
+}
+.clockpick .num.in { font-size: 12px; color: var(--mute); }
+.clockpick .num.on { background: var(--accent); color: var(--accent-ink); }
+.clockstep { display: flex; gap: 8px; justify-content: center; }
+.clockstep .btn { margin: 0; }
 .lockbox input { width: 100%; text-align: center; letter-spacing: .2em; font-size: 16px; padding: 11px; }
 .lockbox .btn { width: 100%; margin-top: 10px; }
 .lockerr { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 8px; }

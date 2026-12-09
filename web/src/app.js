@@ -793,8 +793,40 @@ async function installApp() {
   toast('Use your browser menu → "Install app" / "Add to Home screen"');
 }
 
+/**
+ * The clock dial gets its own layer, not the shared modal slot: the form is itself
+ * in that slot, so clearing it would close the form the time is being set for.
+ */
+function clockSlot() {
+  let slot = document.getElementById('clocksheet');
+  if (!slot) {
+    slot = document.createElement('div');
+    slot.id = 'clocksheet';
+    document.body.appendChild(slot);
+  }
+  return slot;
+}
+
+/** Paints the clock dial over the form. */
+function renderClock() {
+  if (!S.clock) return;
+  clockSlot().innerHTML = views.clockHtml(S.clock.hour, S.clock.minute, S.clock.mode);
+}
+
+/** Closes only the dial; the form underneath stays exactly as it was. */
+function closeClock() {
+  S.clock = null;
+  const slot = document.getElementById('clocksheet');
+  if (slot) slot.innerHTML = '';
+}
+
 document.addEventListener('click', async (event) => {
   if (event.target.classList && event.target.classList.contains('modal') && !event.target.closest('[data-stop]')) {
+    // A tap on the dial's backdrop closes the dial only, never the form under it.
+    if (event.target.closest('#clocksheet')) {
+      closeClock();
+      return undefined;
+    }
     document.getElementById('modal').innerHTML = '';
     return;
   }
@@ -986,15 +1018,73 @@ document.addEventListener('click', async (event) => {
       });
       return undefined;
     case 'time-clear': {
-      const box = el.closest('.timepick');
+      const box = target.closest('.timepick');
       if (box) {
         const hidden = box.querySelector('input[type="hidden"]');
         if (hidden) hidden.value = '';
-        const clock = box.querySelector('input[type="time"]');
-        if (clock) clock.value = '';
+        const shown = box.querySelector('.timeval');
+        if (shown) shown.textContent = 'Set time';
       }
       return undefined;
     }
+    case 'time-open': {
+      const id = target.getAttribute('data-for');
+      const box = target.closest('.timepick');
+      const hidden = box && box.querySelector('input[type="hidden"]');
+      const cur = hidden && /^([01]\d|2[0-3]):[0-5]\d$/.test(hidden.value) ? hidden.value : '';
+      // Open on the hour when no time is set yet, so the first tap is the hour.
+      S.clock = {
+        id,
+        hour: cur ? Number(cur.slice(0, 2)) : 12,
+        minute: cur ? Number(cur.slice(3)) : 0,
+        mode: cur ? 'minute' : 'hour',
+      };
+      renderClock();
+      return undefined;
+    }
+    case 'clock-part': {
+      if (S.clock) {
+        S.clock.mode = target.getAttribute('data-mode') === 'hour' ? 'hour' : 'minute';
+        renderClock();
+      }
+      return undefined;
+    }
+    case 'clock-pick': {
+      if (S.clock) {
+        const v = Number(target.getAttribute('data-v')) || 0;
+        if (S.clock.mode === 'hour') {
+          S.clock.hour = v;
+          S.clock.mode = 'minute';
+        } else {
+          S.clock.minute = v;
+        }
+        renderClock();
+      }
+      return undefined;
+    }
+    case 'clock-step': {
+      if (S.clock) {
+        const d = Number(target.getAttribute('data-d')) || 0;
+        S.clock.minute = (S.clock.minute + d + 60) % 60;
+        renderClock();
+      }
+      return undefined;
+    }
+    case 'clock-ok': {
+      if (S.clock) {
+        const { id, hour, minute } = S.clock;
+        const text = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+        const hidden = document.getElementById(id);
+        if (hidden) hidden.value = text;
+        const shown = document.querySelector(`[data-act="time-open"][data-for="${id}"] .timeval`);
+        if (shown) shown.textContent = text;
+        closeClock();
+      }
+      return undefined;
+    }
+    case 'clock-cancel':
+      closeClock();
+      return undefined;
     case 'lock-pin-mode':
       // The keypad is the fallback, so it is asked for rather than shown. The
       // automatic prompt has already had its one attempt by the time this link
@@ -1576,15 +1666,6 @@ document.addEventListener('change', async (event) => {
       /* storage blocked */
     }
     toast(S.lockMinutes ? `Auto-lock after ${S.lockMinutes} min` : 'Auto-lock is off');
-    return;
-  }
-  // The due-time picker: the clock field feeds the hidden input, which is what the
-  // form saves. A value the field cannot parse is not a time, so it saves as "no
-  // time" and the task stays an all-day deadline.
-  if (el && el.hasAttribute && el.hasAttribute('data-time')) {
-    const box = el.closest('.timepick');
-    const hidden = box && box.querySelector('input[type="hidden"]');
-    if (hidden) hidden.value = /^([01]\d|2[0-3]):[0-5]\d$/.test(el.value) ? el.value : '';
     return;
   }
   if (!el.hasAttribute || !el.hasAttribute('data-f')) return;

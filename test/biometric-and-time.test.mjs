@@ -77,22 +77,34 @@ test('a bad time is refused with a message and nothing is saved', () => {
   }
 });
 
-test('the due time is one clock field that keeps the saved value', () => {
+test('the due time opens a clock dial and keeps the saved value', () => {
   const html = views.formHtml('diary', { due: '2026-11-13', dueTime: '18:30' }, true);
-  // One native clock field, so the wheel offers every minute instead of a list of
-  // five-minute steps.
-  assert.match(html, /<input type="time" step="60" data-time="clock"/);
-  assert.match(html, /data-time="clock"[^>]*value="18:30"/);
-  // The long hour and minute lists are gone, and a Clear button still empties it.
-  assert.ok(!html.includes('data-time="hour"'), 'no hour select');
-  assert.ok(!html.includes('data-time="minute"'), 'no minute select');
+  // A button with a drawn clock, not a text field and not a keyboard.
+  assert.match(html, /data-act="time-open"/);
+  assert.match(html, /class="clockicon"/);
+  assert.match(html, /<span class="timeval">18:30</);
+  assert.ok(!html.includes('type="time"'), 'no native time field');
   assert.match(html, /data-act="time-clear"/);
   // The hidden field is what the form saves, so it must carry the same value.
   assert.match(html, /type="hidden" value="18:30"/);
   // A task with no time stays an all-day task, not a broken field.
   const empty = views.formHtml('diary', {}, true);
-  assert.match(empty, /data-time="clock"[^>]*value=""/);
+  assert.match(empty, /<span class="timeval">Set time</);
   assert.match(empty, /type="hidden" value=""/);
+});
+
+test('the dial shows every hour, then every five minutes', () => {
+  const hours = views.clockHtml(21, 12, 'hour');
+  assert.equal((hours.match(/data-act="clock-pick"/g) || []).length, 24, '24 hours on the dial');
+  assert.match(hours, /class="num out on"[^>]*data-v="21"/, 'the chosen hour is marked');
+  assert.match(hours, />21<\/button>/);
+  const minutes = views.clockHtml(21, 12, 'minute');
+  assert.equal((minutes.match(/data-act="clock-pick"/g) || []).length, 12, '12 five-minute marks');
+  // 12 is not on the five-minute grid, so the step buttons keep it reachable.
+  assert.match(minutes, /data-act="clock-step" data-d="-1"/);
+  assert.match(minutes, /data-act="clock-step" data-d="1"/);
+  assert.match(minutes, /data-act="clock-ok"/);
+  assert.match(minutes, /data-act="clock-cancel"/);
 });
 
 test('a time with no date is refused instead of being dropped', () => {

@@ -704,15 +704,17 @@ export function formHtml(collection, record, isNew) {
     } else if (f.t === 'date') {
       html += `<input id="${id}" type="date" value="${esc(/^\d{4}-\d{2}-\d{2}/.test(value) ? String(value).slice(0, 10) : '')}">`;
     } else if (f.t === 'time') {
-      // One native clock field. The wheel shows every minute, and the value is
-      // copied into the hidden input the form saves, so a picker that closes on
-      // its own leaves the last good value in place instead of wiping the time
-      // and silently turning the task into an all-day one. Optional: left empty
-      // the task stays an all-day deadline.
+      // A clock, not a keyboard: the button opens a dial of numbers. The chosen
+      // time lives in the hidden input the form saves, so a dial that is cancelled
+      // leaves the saved value alone instead of wiping it and silently turning the
+      // task into an all-day one. Optional: left empty the task is all-day.
       const current = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : '';
       html += `<div class="timepick">
         <input id="${id}" type="hidden" value="${esc(current)}">
-        <input type="time" step="60" data-time="clock" aria-label="${esc(f.l)}" value="${esc(current)}">
+        <button type="button" class="timebtn" data-act="time-open" data-for="${id}" aria-label="${esc(f.l)}">
+          <span class="clockicon" aria-hidden="true"></span>
+          <span class="timeval">${current ? esc(current) : 'Set time'}</span>
+        </button>
         <button type="button" class="btn s g" data-act="time-clear">Clear</button>
       </div>`;
     } else if (f.t === 'file') {
@@ -728,6 +730,50 @@ export function formHtml(collection, record, isNew) {
   });
   html += `<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn">Save</button></div></form></div></div>`;
   return html;
+}
+
+/**
+ * The dial the due-time button opens. Hour first (00-11 on the inner ring, 12-23
+ * on the outer one), then minutes in fives, with a step button for the odd minute
+ * so a 22:12 reminder stays 22:12. Pure markup: the app wires the taps.
+ */
+export function clockHtml(hour, minute, mode) {
+  const h = Number.isInteger(hour) ? ((hour % 24) + 24) % 24 : 0;
+  const m = Number.isInteger(minute) ? Math.min(59, Math.max(0, minute)) : 0;
+  const two = (n) => String(n).padStart(2, '0');
+  const place = (index, radius) => {
+    const a = (index / 12) * 2 * Math.PI;
+    return `left:calc(50% + ${(Math.sin(a) * radius).toFixed(1)}px);top:calc(50% - ${(Math.cos(a) * radius).toFixed(1)}px)`;
+  };
+  let face = '';
+  if (mode === 'hour') {
+    for (let v = 0; v < 24; v += 1) {
+      const outer = v >= 12;
+      face += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, outer ? 108 : 70)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
+    }
+  } else {
+    for (let i = 0; i < 12; i += 1) {
+      const v = i * 5;
+      face += `<button type="button" class="num${v === m ? ' on' : ''}" style="${place(i, 108)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
+    }
+  }
+  return `<div class="modal" data-act="clock-cancel"><div class="box clockpick" data-stop="1" style="max-width:360px">
+    <h2 style="margin:0 0 2px">Set time</h2>
+    <div class="clockhead">
+      <button type="button" class="clockpart${mode === 'hour' ? ' on' : ''}" data-act="clock-part" data-mode="hour">${two(h)}</button>
+      <span class="clocksep">:</span>
+      <button type="button" class="clockpart${mode === 'minute' ? ' on' : ''}" data-act="clock-part" data-mode="minute">${two(m)}</button>
+    </div>
+    <p class="mut" style="margin:0 0 8px">${mode === 'hour' ? 'Tap the hour' : 'Tap the minutes'}</p>
+    <div class="face">${face}</div>
+    ${mode === 'minute' ? `<div class="clockstep">
+      <button type="button" class="btn s g" data-act="clock-step" data-d="-1">-1 min</button>
+      <button type="button" class="btn s g" data-act="clock-step" data-d="1">+1 min</button>
+    </div>` : ''}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button type="button" class="btn g" data-act="clock-cancel">Cancel</button>
+      <button type="button" class="btn" data-act="clock-ok">OK</button>
+    </div></div></div>`;
 }
 
 /* ------------------------------------------------------------- quick add */
