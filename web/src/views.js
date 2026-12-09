@@ -741,23 +741,29 @@ export function clockHtml(hour, minute, mode) {
   const h = Number.isInteger(hour) ? ((hour % 24) + 24) % 24 : 0;
   const m = Number.isInteger(minute) ? Math.min(59, Math.max(0, minute)) : 0;
   const two = (n) => String(n).padStart(2, '0');
-  const place = (index, radius) => {
-    const a = (index / 12) * 2 * Math.PI;
+  const place = (index, count, radius) => {
+    const a = (index / count) * 2 * Math.PI;
     return `left:calc(50% + ${(Math.sin(a) * radius).toFixed(1)}px);top:calc(50% - ${(Math.cos(a) * radius).toFixed(1)}px)`;
   };
   let face = '';
   if (mode === 'hour') {
     for (let v = 0; v < 24; v += 1) {
       const outer = v >= 12;
-      face += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, outer ? 108 : 70)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
+      face += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, 12, outer ? 108 : 70)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
     }
   } else {
-    for (let i = 0; i < 12; i += 1) {
-      const v = i * 5;
-      face += `<button type="button" class="num${v === m ? ' on' : ''}" style="${place(i, 108)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
+    // Every minute, not just the fives: sixty marks round the ring, with a label
+    // at each five. The tap position sets the minute, so any value is reachable.
+    for (let v = 0; v < 60; v += 1) {
+      face += `<span class="tick${v % 5 === 0 ? ' big' : ''}${v === m ? ' on' : ''}" style="${place(v, 60, 122)}"></span>`;
+    }
+    for (let v = 0; v < 60; v += 5) {
+      face += `<span class="lbl${v === m ? ' on' : ''}" style="${place(v, 60, 98)}">${two(v)}</span>`;
     }
   }
-  return `<div class="modal" data-act="clock-cancel"><div class="box clockpick" data-stop="1" style="max-width:360px">
+  // No data-act on the backdrop: the minute ring answers its own taps, and the
+  // Cancel button is the deliberate way out.
+  return `<div class="modal"><div class="box clockpick" data-stop="1" style="max-width:360px">
     <h2 style="margin:0 0 2px">Set time</h2>
     <div class="clockhead">
       <button type="button" class="clockpart${mode === 'hour' ? ' on' : ''}" data-act="clock-part" data-mode="hour">${two(h)}</button>
@@ -765,11 +771,7 @@ export function clockHtml(hour, minute, mode) {
       <button type="button" class="clockpart${mode === 'minute' ? ' on' : ''}" data-act="clock-part" data-mode="minute">${two(m)}</button>
     </div>
     <p class="mut" style="margin:0 0 8px">${mode === 'hour' ? 'Tap the hour' : 'Tap the minutes'}</p>
-    <div class="face">${face}</div>
-    ${mode === 'minute' ? `<div class="clockstep">
-      <button type="button" class="btn s g" data-act="clock-step" data-d="-1">-1 min</button>
-      <button type="button" class="btn s g" data-act="clock-step" data-d="1">+1 min</button>
-    </div>` : ''}
+    <div class="face" data-mode="${mode}">${face}</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
       <button type="button" class="btn g" data-act="clock-cancel">Cancel</button>
       <button type="button" class="btn" data-act="clock-ok">OK</button>

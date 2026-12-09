@@ -807,10 +807,26 @@ function clockSlot() {
   return slot;
 }
 
-/** Paints the clock dial over the form. */
+/** Paints the clock dial over the form and wires the minute ring. */
 function renderClock() {
   if (!S.clock) return;
-  clockSlot().innerHTML = views.clockHtml(S.clock.hour, S.clock.minute, S.clock.mode);
+  const slot = clockSlot();
+  slot.innerHTML = views.clockHtml(S.clock.hour, S.clock.minute, S.clock.mode);
+  const face = slot.querySelector('.face');
+  if (!face || face.getAttribute('data-mode') !== 'minute') return;
+  // The minute ring reads the angle of the tap, so every minute is reachable; the
+  // labels every five are only a guide.
+  face.addEventListener('click', (event) => {
+    if (!S.clock || event.target.closest('[data-act]')) return;
+    const box = face.getBoundingClientRect();
+    const dx = event.clientX - (box.left + box.width / 2);
+    const dy = event.clientY - (box.top + box.height / 2);
+    if (Math.hypot(dx, dy) < 14) return;
+    let angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (angle < 0) angle += 360;
+    S.clock.minute = Math.round(angle / 6) % 60;
+    renderClock();
+  });
 }
 
 /** Closes only the dial; the form underneath stays exactly as it was. */
@@ -1058,14 +1074,6 @@ document.addEventListener('click', async (event) => {
         } else {
           S.clock.minute = v;
         }
-        renderClock();
-      }
-      return undefined;
-    }
-    case 'clock-step': {
-      if (S.clock) {
-        const d = Number(target.getAttribute('data-d')) || 0;
-        S.clock.minute = (S.clock.minute + d + 60) % 60;
         renderClock();
       }
       return undefined;

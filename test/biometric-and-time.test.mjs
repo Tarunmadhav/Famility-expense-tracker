@@ -93,16 +93,19 @@ test('the due time opens a clock dial and keeps the saved value', () => {
   assert.match(empty, /type="hidden" value=""/);
 });
 
-test('the dial shows every hour, then every five minutes', () => {
+test('the dial shows every hour, then every minute', () => {
   const hours = views.clockHtml(21, 12, 'hour');
   assert.equal((hours.match(/data-act="clock-pick"/g) || []).length, 24, '24 hours on the dial');
   assert.match(hours, /class="num out on"[^>]*data-v="21"/, 'the chosen hour is marked');
   assert.match(hours, />21<\/button>/);
   const minutes = views.clockHtml(21, 12, 'minute');
-  assert.equal((minutes.match(/data-act="clock-pick"/g) || []).length, 12, '12 five-minute marks');
-  // 12 is not on the five-minute grid, so the step buttons keep it reachable.
-  assert.match(minutes, /data-act="clock-step" data-d="-1"/);
-  assert.match(minutes, /data-act="clock-step" data-d="1"/);
+  // One mark per minute, so 12 and 17 are as reachable as 10 or 15.
+  assert.equal((minutes.match(/class="tick/g) || []).length, 60, '60 minute marks');
+  assert.equal((minutes.match(/class="lbl/g) || []).length, 12, 'a label at each five');
+  assert.match(minutes, /class="face" data-mode="minute"/);
+  assert.ok(!minutes.includes('clock-step'), 'no step buttons left');
+  // 12 is not a five-mark, so the chosen minute is lit on its mark, not a label.
+  assert.equal((minutes.match(/class="tick on"/g) || []).length, 1, 'one lit minute mark');
   assert.match(minutes, /data-act="clock-ok"/);
   assert.match(minutes, /data-act="clock-cancel"/);
 });

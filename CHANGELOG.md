@@ -4,6 +4,32 @@ All notable changes to Family Finance Planner. Versions follow the Android
 `versionName`; the API version is separate and only moves when a route changes
 shape.
 
+## [2.9.3] - 2026-12-09
+
+Signed APK published for this version: `versionCode` 17, `versionName` 2.9.3.
+
+### Fixed
+
+- **Closed-app reminders arrive.** The alarm receiver returned before its network
+  call finished and the alarm used `RTC` with an inexact repeat, so a reminder due
+  at 21:00 reached a closed app at 21:08. The receiver now holds the broadcast with
+  `goAsync()` plus a partial wake lock, the alarm is one-shot `RTC_WAKEUP` booked
+  through `setExactAndAllowWhileIdle` (with a fallback) and re-armed after each tick,
+  and the check runs every five minutes.
+- **A reminder no longer fires early.** The Worker answers with everything inside a
+  15-minute window on both sides, and the phone posted all of it: a task due 22:03
+  appeared at 21:55. An item whose due minute has not arrived now waits for the next
+  tick.
+- **A failed post is retried.** An id is recorded as posted only when the notification
+  really reached the tray.
+
+### Changed
+
+- **The due time is picked on a clock face.** The field shows a clock and opens a
+  dial: hours on two rings (00-11 inside, 12-23 outside), then a ring with a mark for
+  every minute and a label at each five, so 22:17 is as easy as 22:15. `OK` keeps the
+  form open; `Cancel` closes only the dial.
+
 ## [2.9.0] - 2026-12-08
 
 Signed APK published for this version: `versionCode` 14, `versionName` 2.9.0.
