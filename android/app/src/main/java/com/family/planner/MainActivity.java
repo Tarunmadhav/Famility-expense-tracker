@@ -60,7 +60,12 @@ public class MainActivity extends Activity {
     // private storage. See AlertPoll.sessionCookie() for why it exists.
     private static final String SESSION_PREF = "session_cookie";
     private static final long POSTED_KEEP_MS = 7L * 24 * 60 * 60 * 1000;
-    private static final long POLL_INTERVAL_MS = 15L * 60 * 1000;
+    // Five minutes, not fifteen: the check only posts a task once its due minute has
+    // arrived, so this is the worst-case lateness of a reminder.
+    private static final long POLL_INTERVAL_MS = 5L * 60 * 1000;
+    // A due moment this close to now counts as reached, so a small clock skew between
+    // this phone and the Worker cannot park a reminder for a whole tick.
+    private static final long DUE_SLACK_MS = 60L * 1000;
     private static final String ALERT_ACTION = "com.family.planner.CHECK_ALERTS";
     private static final int ALERT_REQUEST = 90;
     private static final int NOTIFICATION_PERMISSION = 7;
@@ -865,13 +870,18 @@ public class MainActivity extends Activity {
                 AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
                 if (alarms == null) return;
                 // RTC_WAKEUP, not RTC: a reminder must wake a phone whose screen is
-                // off. setAndAllowWhileIdle is the one call Doze lets through without
-                // the exact-alarm permission; the alarm is one-shot and the receiver
-                // books the next one, because a repeating inexact alarm can be held
-                // back for hours in Doze. That lateness is what made closed-app
-                // reminders arrive many minutes after their due time.
-                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
-                        System.currentTimeMillis() + POLL_INTERVAL_MS, intent(context));
+                // off. The alarm is one-shot and the receiver books the next one,
+                // because a repeating inexact alarm can be held back for hours in
+                // Doze. Exact when the permission is granted (it is on by default on
+                // Android 13); otherwise the inexact call still runs, just with the
+                // window Android allows.
+                long at = System.currentTimeMillis() + POLL_INTERVAL_MS;
+                boolean exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms();
+                if (exact) {
+                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(context));
+                } else {
+                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(context));
+                }
             } catch (Exception ignored) {
                 // A platform that refuses the alarm leaves the open-app path working.
             }
@@ -981,6 +991,12 @@ public class MainActivity extends Activity {
                         for (int i = 0; i < items.length(); i++) {
                             org.json.JSONObject item = items.optJSONObject(i);
                             if (item == null) continue;
+                            // The Worker answers with everything inside a 15-minute
+                            // window on both sides, so an item due later must wait for
+                            // a later tick: a reminder that fires before its time is as
+                            // wrong as one that never fires.
+                            long dueAt = item.optLong("dueAt", 0L);
+                            if (dueAt > System.currentTimeMillis() + DUE_SLACK_MS) continue;
                             String key = alertKey(item.optString("id"));
                             if (alreadyPosted(context, key)) continue;
                             // Record the id only when the tray really took it: a
