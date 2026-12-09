@@ -77,6 +77,24 @@ test('a bad time is refused with a message and nothing is saved', () => {
   }
 });
 
+test('the due time is one clock field that keeps the saved value', () => {
+  const html = views.formHtml('diary', { due: '2026-11-13', dueTime: '18:30' }, true);
+  // One native clock field, so the wheel offers every minute instead of a list of
+  // five-minute steps.
+  assert.match(html, /<input type="time" step="60" data-time="clock"/);
+  assert.match(html, /data-time="clock"[^>]*value="18:30"/);
+  // The long hour and minute lists are gone, and a Clear button still empties it.
+  assert.ok(!html.includes('data-time="hour"'), 'no hour select');
+  assert.ok(!html.includes('data-time="minute"'), 'no minute select');
+  assert.match(html, /data-act="time-clear"/);
+  // The hidden field is what the form saves, so it must carry the same value.
+  assert.match(html, /type="hidden" value="18:30"/);
+  // A task with no time stays an all-day task, not a broken field.
+  const empty = views.formHtml('diary', {}, true);
+  assert.match(empty, /data-time="clock"[^>]*value=""/);
+  assert.match(empty, /type="hidden" value=""/);
+});
+
 test('a time with no date is refused instead of being dropped', () => {
   const draft = dueDraft('', '18:30');
   assert.equal(draft.ok, false);

@@ -202,12 +202,10 @@ input.search { flex: 1 1 220px; min-width: 160px; }
 .lockbox .btn.wide { margin-top: 4px; }
 .lockbox .authswitch { margin-top: 14px; }
 
-/* Due-time picker: two selects and a colon, sized so a thumb can hit them. */
+/* Due-time picker: one native clock field and a Clear button, sized so a thumb
+   can hit them. */
 .timepick { display: flex; align-items: center; gap: 6px; width: 100%; }
-/* Both selects share the row: a fixed min-width pushed the minute picker off a
-   360dp screen, which left the time unsettable on the phone. */
-.timepick select { flex: 1 1 0; min-width: 0; min-height: 44px; }
-.timepick .tsep { flex: 0 0 auto; font-size: 18px; font-weight: 600; color: var(--mute); }
+.timepick input[type="time"] { flex: 1 1 auto; min-width: 0; min-height: 44px; }
 .timepick .btn { flex: 0 0 auto; margin: 0; }
 .lockbox input { width: 100%; text-align: center; letter-spacing: .2em; font-size: 16px; padding: 11px; }
 .lockbox .btn { width: 100%; margin-top: 10px; }

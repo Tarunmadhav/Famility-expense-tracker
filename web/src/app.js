@@ -990,9 +990,8 @@ document.addEventListener('click', async (event) => {
       if (box) {
         const hidden = box.querySelector('input[type="hidden"]');
         if (hidden) hidden.value = '';
-        box.querySelectorAll('select').forEach((s) => {
-          s.value = '';
-        });
+        const clock = box.querySelector('input[type="time"]');
+        if (clock) clock.value = '';
       }
       return undefined;
     }
@@ -1579,16 +1578,13 @@ document.addEventListener('change', async (event) => {
     toast(S.lockMinutes ? `Auto-lock after ${S.lockMinutes} min` : 'Auto-lock is off');
     return;
   }
-  // The due-time picker: two selects feed one hidden input, which is what the form
-  // saves. A half-filled picker is not a time, so it saves as "no time".
+  // The due-time picker: the clock field feeds the hidden input, which is what the
+  // form saves. A value the field cannot parse is not a time, so it saves as "no
+  // time" and the task stays an all-day deadline.
   if (el && el.hasAttribute && el.hasAttribute('data-time')) {
     const box = el.closest('.timepick');
     const hidden = box && box.querySelector('input[type="hidden"]');
-    if (hidden) {
-      const h = box.querySelector('[data-time="hour"]').value;
-      const m = box.querySelector('[data-time="minute"]').value;
-      hidden.value = h && m ? `${h}:${m}` : '';
-    }
+    if (hidden) hidden.value = /^([01]\d|2[0-3]):[0-5]\d$/.test(el.value) ? el.value : '';
     return;
   }
   if (!el.hasAttribute || !el.hasAttribute('data-f')) return;

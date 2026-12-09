@@ -14,6 +14,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -758,7 +759,7 @@ public class MainActivity extends Activity {
      * One tray entry on the heads-up channel. Keyed by the deadline, so posting the
      * same one again replaces it instead of stacking a duplicate.
      */
-    static void postReminder(Context context, String key, String title, String body) {
+        static boolean postReminder(Context context, String key, String title, String body) {
         try {
             Intent open = new Intent(context, MainActivity.class);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -776,17 +777,56 @@ public class MainActivity extends Activity {
                     .setContentIntent(pending);
             NotificationManager manager =
                     (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) manager.notify(key.hashCode(), builder.build());
-        } catch (Exception ignored) {
-            // A failed post must never take the app down with it.
+            if (manager == null) return false;
+            manager.notify(key.hashCode(), builder.build());
+            return true;
+        } catch (Exception error) {
+            // A failed post must never take the app down with it, and it must not be
+            // recorded as posted either: the next tick has to try again.
+            android.util.Log.w("PlannerAlerts", "post failed: " + error.getClass().getSimpleName());
+            return false;
         }
     }
 
-    /** The 15-minute check. Runs with the app closed; holds no state of its own. */
+    /**
+     * The 15-minute check. Runs with the app closed; holds no state of its own.
+     *
+     * The poll is a network round-trip and the system may freeze or kill the
+     * process the moment onReceive returns, which cut the request off and left
+     * the reminder unsent. goAsync() keeps the broadcast alive until the work is
+     * finished, and a partial wake lock keeps the CPU awake for it while the
+     * screen is off — which is the normal state when a reminder is due.
+     */
     public static class AlertReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
-            AlertPoll.poll(context);
+            final PendingResult pending = goAsync();
+            final Context app = context.getApplicationContext();
+            PowerManager.WakeLock lock = null;
+            try {
+                PowerManager power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                if (power != null) {
+                    lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FamilyPlanner:alertpoll");
+                    lock.acquire(90L * 1000);
+                }
+            } catch (Exception ignored) {
+                // No wake lock: the poll still runs, just without the guarantee.
+            }
+            final PowerManager.WakeLock held = lock;
+            AlertPoll.poll(app, new Runnable() {
+                @Override
+                public void run() {
+                    // The alarm is one-shot, so the next tick is booked here. A
+                    // repeating inexact alarm is not delivered in Doze at all.
+                    AlertPoll.schedule(app);
+                    try {
+                        if (held != null && held.isHeld()) held.release();
+                    } catch (Exception ignored) {
+                        // already released
+                    }
+                    pending.finish();
+                }
+            });
         }
     }
 
@@ -824,10 +864,14 @@ public class MainActivity extends Activity {
             try {
                 AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
                 if (alarms == null) return;
-                // Inexact on purpose: no exact-alarm permission is needed, and a
-                // reminder a few minutes late is still a reminder.
-                alarms.setInexactRepeating(AlarmManager.RTC,
-                        System.currentTimeMillis() + POLL_INTERVAL_MS, POLL_INTERVAL_MS, intent(context));
+                // RTC_WAKEUP, not RTC: a reminder must wake a phone whose screen is
+                // off. setAndAllowWhileIdle is the one call Doze lets through without
+                // the exact-alarm permission; the alarm is one-shot and the receiver
+                // books the next one, because a repeating inexact alarm can be held
+                // back for hours in Doze. That lateness is what made closed-app
+                // reminders arrive many minutes after their due time.
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
+                        System.currentTimeMillis() + POLL_INTERVAL_MS, intent(context));
             } catch (Exception ignored) {
                 // A platform that refuses the alarm leaves the open-app path working.
             }
@@ -896,6 +940,11 @@ public class MainActivity extends Activity {
         }
 
         static void poll(final Context context) {
+            poll(context, null);
+        }
+
+        /** Runs the check, then calls `done` on completion, even when it fails. */
+        static void poll(final Context context, final Runnable done) {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
@@ -934,11 +983,18 @@ public class MainActivity extends Activity {
                             if (item == null) continue;
                             String key = alertKey(item.optString("id"));
                             if (alreadyPosted(context, key)) continue;
-                            postReminder(context, key, item.optString("title"), "");
-                            markPosted(context, key);
+                            // Record the id only when the tray really took it: a
+                            // failed post that still counted as posted was never
+                            // retried, so the reminder was lost for good.
+                            if (postReminder(context, key, item.optString("title"), "")) {
+                                markPosted(context, key);
+                            } else {
+                                android.util.Log.w("PlannerAlerts", "post failed, will retry");
+                            }
                         }
-                    } catch (Exception ignored) {
+                    } catch (Exception error) {
                         // Offline, signed out or a bad answer: the next tick retries.
+                        android.util.Log.w("PlannerAlerts", "poll failed: " + error.getClass().getSimpleName());
                     } finally {
                         if (conn != null) {
                             try {
@@ -947,6 +1003,7 @@ public class MainActivity extends Activity {
                                 // already gone
                             }
                         }
+                        if (done != null) done.run();
                     }
                 }
             }).start();
@@ -983,8 +1040,9 @@ public class MainActivity extends Activity {
             if (safeTitle.length() > 80) safeTitle = safeTitle.substring(0, 80);
             String safeBody = body == null ? "" : body.replaceAll("[\\p{Cntrl}]", " ").trim();
             if (safeBody.length() > 300) safeBody = safeBody.substring(0, 300);
-            postReminder(MainActivity.this, key, safeTitle, safeBody);
-            markPosted(MainActivity.this, key);
+            if (postReminder(MainActivity.this, key, safeTitle, safeBody)) {
+                markPosted(MainActivity.this, key);
+            }
         }
 
         /** Arms the closed-app check. Called once the planner is open and unlocked. */
