@@ -1,7 +1,7 @@
 {
   "name": "family-finance-planner",
   "private": true,
-  "version": "2.9.3",
+  "version": "2.9.4",
   "type": "module",
   "description": "Family Finance Planner - realtime web + Android app with analytics, notifications and a D1 database",
   "scripts": {
