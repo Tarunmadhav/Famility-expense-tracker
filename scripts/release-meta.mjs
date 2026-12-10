@@ -51,7 +51,7 @@ const release = {
   apkUrl: url,
   apkSha256: sha,
   publishedAt: new Date().toISOString().slice(0, 10),
-  notes: 'Phone layout fixes, per-book calendar feeds, WhatsApp number handling.',
+  notes: 'Closed-app reminders wake the phone and never post early; the due time is picked on a clock face with every minute.',
 };
 
 const sql = `INSERT INTO meta (k, v) VALUES ('release', '${JSON.stringify(release).replace(/'/g, "''")}')

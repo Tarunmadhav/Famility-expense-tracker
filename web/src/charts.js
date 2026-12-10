@@ -2,7 +2,10 @@
 
 import { compact, esc, money } from './format.js';
 
-export const PAL = ['#1D4ED8', '#C2410C', '#15803D', '#6D28D9', '#B91C1C', '#0F766E', '#BE185D', '#B54708'];
+// One coordinated series palette: teal first so the brand colour reads as the
+// primary number, then cool and warm alternates that stay distinct in both
+// themes and in print.
+export const PAL = ['#0F766E', '#0EA5E9', '#F59E0B', '#7C3AED', '#EF4444', '#14B8A6', '#EC4899', '#64748B'];
 
 export function barChart(title, cats, series, horiz = false) {
   const W = 520;
@@ -14,6 +17,15 @@ export function barChart(title, cats, series, horiz = false) {
   const pb = horiz ? 14 : 44;
   let maxv = 1;
   series.forEach((s) => s.v.forEach((x) => { maxv = Math.max(maxv, Math.abs(x)); }));
+  // With every value at zero the axis has nothing to say: rounding put the same
+  // "0" on all five gridlines and again over every bar, which reads as a broken
+  // chart rather than an empty one. Say it once, in words, and stay short.
+  if (series.every((s) => s.v.every((x) => Math.abs(x) < 0.005))) {
+    const eh = 92;
+    let empty = `<svg viewBox="0 0 ${W} ${eh}" role="img" aria-label="${esc(title || 'Chart')}">`;
+    if (title) empty += `<text x="8" y="16" font-size="13" font-weight="700" fill="currentColor">${esc(title)}</text>`;
+    return `${empty}<text x="${W / 2}" y="${eh / 2 + 10}" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".6">Nothing recorded yet</text></svg>`;
+  }
   let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}"><text x="8" y="16" font-size="13" font-weight="700" fill="currentColor">${esc(title)}</text>`;
   series.forEach((s, i) => {
     out += `<rect x="${W - 110}" y="${4 + i * 13}" width="9" height="9" fill="${s.c}"/><text x="${W - 97}" y="${12 + i * 13}" font-size="10" fill="currentColor">${esc(s.n)}</text>`;
@@ -37,9 +49,15 @@ export function barChart(title, cats, series, horiz = false) {
     const ph2 = H - pt - pb;
     const gw = pw / n;
     const bw = Math.min(36, (gw - 8) / series.length);
+    // Small maxima round to the same compact label on neighbouring gridlines
+    // (0, 0.25, 0.5 of ₹3 all print "0"), so a repeat is drawn once.
+    let lastTick = null;
     for (let g = 0; g <= 4; g += 1) {
       const yy = pt + ph2 - (ph2 * g) / 4;
-      out += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="#8884" stroke-width="1"/><text x="${pl - 4}" y="${yy + 3}" font-size="9" text-anchor="end" fill="currentColor">${compact((maxv * g) / 4)}</text>`;
+      const label = compact((maxv * g) / 4);
+      const tick = label === lastTick ? '' : `<text x="${pl - 4}" y="${yy + 3}" font-size="9" text-anchor="end" fill="currentColor">${label}</text>`;
+      lastTick = label;
+      out += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="#8884" stroke-width="1"/>${tick}`;
     }
     cats.forEach((c, ci) => {
       const x0 = pl + ci * gw;
@@ -48,7 +66,8 @@ export function barChart(title, cats, series, horiz = false) {
         const v = Math.max(s.v[ci], 0);
         const h = (ph2 * v) / maxv;
         const x = x0 + (gw - bw * series.length) / 2 + si * bw;
-        out += `<rect x="${x}" y="${pt + ph2 - h}" width="${bw - 2}" height="${Math.max(h, 0.5)}" fill="${s.c}" rx="2"><title>${esc(String(c))} - ${esc(s.n)}: ${money(s.v[ci])}</title></rect><text x="${x + bw / 2 - 1}" y="${pt + ph2 - h - 3}" font-size="8.5" text-anchor="middle" fill="currentColor">${compact(s.v[ci])}</text>`;
+        const cap = s.v[ci] ? `<text x="${x + bw / 2 - 1}" y="${pt + ph2 - h - 3}" font-size="8.5" text-anchor="middle" fill="currentColor">${compact(s.v[ci])}</text>` : '';
+        out += `<rect x="${x}" y="${pt + ph2 - h}" width="${bw - 2}" height="${Math.max(h, 0.5)}" fill="${s.c}" rx="2"><title>${esc(String(c))} - ${esc(s.n)}: ${money(s.v[ci])}</title></rect>${cap}`;
       });
     });
   }
@@ -64,7 +83,15 @@ export function donut(title, items) {
   const R = 70;
   const r = 40;
   let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}"><text x="8" y="16" font-size="13" font-weight="700" fill="currentColor">${esc(title)}</text>`;
-  if (tot <= 0) return `${out}<text x="${cx}" y="${cy}" font-size="12" text-anchor="middle" fill="currentColor">No data</text></svg>`;
+  // An empty ring kept the full 210px viewBox, so the card under it was a tall
+  // blank panel with one grey word floating in the middle. Keep the empty state
+  // the height of its own text.
+  if (tot <= 0) {
+    const eh = 92;
+    let empty = `<svg viewBox="0 0 ${W} ${eh}" role="img" aria-label="${esc(title || 'Breakdown')}">`;
+    if (title) empty += `<text x="8" y="16" font-size="13" font-weight="700" fill="currentColor">${esc(title)}</text>`;
+    return `${empty}<text x="${W / 2}" y="${eh / 2 + 10}" font-size="11.5" text-anchor="middle" fill="currentColor" opacity=".6">No spending recorded yet</text></svg>`;
+  }
   let a0 = -Math.PI / 2;
   items.forEach((it, i) => {
     if (it.v <= 0) return;

@@ -189,6 +189,12 @@ can therefore sign an APK that the test phone will accept as an update.
   already untracked, so this run only added `android/debug.keystore` and `signing/` to
   `.gitignore` and corrected this section. The file was not deleted and no key was
   rotated.
+- **Decision (owner, 2026-12-08):** keep the key where it is — untracked, on disk, used
+  only for the Oppo test build — and accept the residual risk that the old certificate
+  stays readable in the repository's history. Re-tracking it was considered and
+  rejected: `git ls-files android/debug.keystore` is empty and `.gitignore` already
+  lists it, so tracking it again would only widen the exposure. No rotation was
+  performed in this run.
 - **Rotation plan, when the owner is ready:** generate a new keystore outside the
   repository (stored as a secret, never committed); sign device builds with it; expect
   the one-time reinstall because Android refuses an update across signing identities;

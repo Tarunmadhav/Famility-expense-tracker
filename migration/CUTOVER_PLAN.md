@@ -70,11 +70,17 @@ From this moment the destination is the app of record. Test on the destination:
 Every check must pass. A failed check here means: keep the old site as the app of record,
 fix, and repeat from Step 2. Do not "accept" a failure because the site looks fine.
 
-## Step 7 — Remove the snapshot route (T+30)
+## Step 7 — Remove the snapshot route (T+30) — done
 
-Deploy with the route removed; confirm `/api/admin/snapshot` returns 404 on both the
-preview and production destinations. This is not optional: it is the only new endpoint the
-migration added.
+Removed in `e9dede3`. The route, its `exportSnapshot` helper and the `SNAPSHOT_TABLES`
+list are deleted from `src/worker.js`, so the endpoint no longer exists even with
+`MIGRATION_MODE=1` set. `test/admin-snapshot-removed.test.mjs` pins the 404 for an owner,
+for a second account that owns its own household, and with the flag enabled, and asserts
+that no answer carries a password hash, an API key or another household's rows.
+
+Check after each deploy: `/api/admin/snapshot` must answer 404 to a signed-in request. An
+anonymous request answers 401, because authentication runs before routing here and an
+unauthenticated caller is refused as signed out before any route is looked up.
 
 ## Step 8 — Point your devices at the destination
 

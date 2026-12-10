@@ -4,72 +4,73 @@
 
 import { S } from './state.js';
 import { esc } from './format.js';
+import { icon } from './icons.js';
 
 export const KIND = {
-  family: { label: 'Family', icon: '🏠', accent: '#0f766e' },
-  office: { label: 'Office', icon: '💼', accent: '#334155' },
-  personal: { label: 'Personal', icon: '👤', accent: '#6d28d9' },
+  family: { label: 'Family', icon: 'home', accent: '#0f766e' },
+  office: { label: 'Office', icon: 'bank', accent: '#475569' },
+  personal: { label: 'Personal', icon: 'users', accent: '#7c3aed' },
 };
 
 /** Sidebar groups per profile kind. Office gets business vocabulary, not family. */
 export const NAV = {
   family: [
-    { group: 'Overview', items: [['dashboard', 'Dashboard', '◧'], ['reports', 'Reports', '▤']] },
+    { group: 'Overview', items: [['dashboard', 'Dashboard', 'home'], ['reports', 'Reports', 'chart']] },
     {
       group: 'Household',
       items: [
-        ['family', 'Family', '👥'],
-        ['contacts', 'Contacts', '☎'],
-        ['diary', 'Tasks & diary', '✓'],
+        ['family', 'Family', 'users'],
+        ['contacts', 'Contacts', 'phone'],
+        ['diary', 'Tasks & diary', 'task'],
       ],
     },
     {
       group: 'Money',
       items: [
-        ['expenses', 'Expenses', '₹'],
-        ['budget', 'Budgets', '▦'],
-        ['payments', 'Bills', '🧾'],
-        ['subscriptions', 'Subscriptions', '↻'],
-        ['loans', 'Loans', '🏦'],
-        ['insurance', 'Insurance', '🛡'],
+        ['expenses', 'Expenses', 'wallet'],
+        ['budget', 'Budgets', 'target'],
+        ['payments', 'Bills', 'receipt'],
+        ['subscriptions', 'Subscriptions', 'repeat'],
+        ['loans', 'Loans', 'bank'],
+        ['insurance', 'Insurance', 'shield'],
       ],
     },
-    { group: 'System', items: [['notifications', 'Notifications', '🔔'], ['settings', 'Settings', '⚙']] },
+    { group: 'System', items: [['notifications', 'Notifications', 'bell'], ['settings', 'Settings', 'settings']] },
   ],
   office: [
-    { group: 'Workspace', items: [['dashboard', 'Overview', '◧'], ['reports', 'Reports', '▤']] },
+    { group: 'Workspace', items: [['dashboard', 'Overview', 'home'], ['reports', 'Reports', 'chart']] },
     {
       group: 'Business',
       items: [
-        ['expenses', 'Expenditure', '₹'],
-        ['diary', 'Tasks', '✓'],
-        ['contacts', 'Directory', '☎'],
-        ['budget', 'Budgets', '▦'],
+        ['expenses', 'Expenditure', 'wallet'],
+        ['diary', 'Tasks', 'task'],
+        ['contacts', 'Directory', 'phone'],
+        ['budget', 'Budgets', 'target'],
       ],
     },
-    { group: 'System', items: [['notifications', 'Notifications', '🔔'], ['settings', 'Settings', '⚙']] },
+    { group: 'System', items: [['notifications', 'Notifications', 'bell'], ['settings', 'Settings', 'settings']] },
   ],
   personal: [
-    { group: 'Overview', items: [['dashboard', 'Dashboard', '◧'], ['reports', 'Reports', '▤']] },
+    { group: 'Overview', items: [['dashboard', 'Dashboard', 'home'], ['reports', 'Reports', 'chart']] },
     {
       group: 'My money',
       items: [
-        ['expenses', 'Spending', '₹'],
-        ['budget', 'Budgets', '▦'],
-        ['payments', 'Bills', '🧾'],
-        ['subscriptions', 'Subscriptions', '↻'],
+        ['expenses', 'Spending', 'wallet'],
+        ['budget', 'Budgets', 'target'],
+        ['payments', 'Bills', 'receipt'],
+        ['subscriptions', 'Subscriptions', 'repeat'],
       ],
     },
     {
       group: 'My life',
       items: [
-        ['diary', 'Tasks', '✓'],
-        ['contacts', 'Contacts', '☎'],
-        ['insurance', 'Insurance', '🛡'],
-        ['loans', 'Loans', '🏦'],
+        ['diary', 'Tasks', 'task'],
+        ['contacts', 'Contacts', 'phone'],
+        ['insurance', 'Insurance', 'shield'],
+        ['loans', 'Loans', 'bank'],
       ],
     },
-    { group: 'System', items: [['notifications', 'Notifications', '🔔'], ['settings', 'Settings', '⚙']] },
+    { group: 'System', items: [['notifications', 'Notifications', 'bell'], ['settings', 'Settings', 'settings']] },
   ],
 };
 
@@ -100,7 +101,7 @@ export function profileSwitcherHtml() {
         const on = p.id === S.profileId;
         return `<button class="pchip${on ? ' on' : ''}" data-act="profile" data-profile="${esc(p.id)}"
             aria-pressed="${on}" style="--c:${meta.accent}">
-            <span class="picon">${meta.icon}</span>
+            <span class="picon">${icon(meta.icon)}</span>
             <span class="pmeta"><b>${esc(p.name)}</b><small>${esc(p.role)}${p.unread ? ` · ${p.unread} new` : ''}</small></span>
           </button>`;
       })
@@ -115,7 +116,7 @@ export function sidebarHtml() {
     <div class="brandrow">
       <span class="logo">₹</span>
       <div class="brandtext"><b>Finance Planner</b><small>v${esc(S.version || '2.1.0')}</small></div>
-      <button class="iconbtn drawer-close" data-act="drawer" aria-label="Close menu">✕</button>
+      <button class="iconbtn drawer-close" data-act="drawer" aria-label="Close menu">${icon('close')}</button>
     </div>
     ${profileSwitcherHtml()}
     <nav class="snav" aria-label="Sections">
@@ -127,7 +128,7 @@ export function sidebarHtml() {
                 ([id, label, glyph]) =>
                   `<button class="nitem${S.tab === id ? ' on' : ''}" data-tab="${id}"${
                     S.tab === id ? ' aria-current="page"' : ''
-                  }><span class="glyph" aria-hidden="true">${glyph}</span>${esc(label)}${
+                  }><span class="glyph" aria-hidden="true">${icon(glyph)}</span>${esc(label)}${
                     id === 'notifications' && totalUnread() ? `<span class="nbadge">${totalUnread()}</span>` : ''
                   }</button>`,
               )
@@ -137,9 +138,9 @@ export function sidebarHtml() {
         .join('')}
     </nav>
     <div class="sfoot">
-      <button class="nitem" data-act="theme"><span class="glyph">${S.theme === 'dark' ? '☀' : '☾'}</span>${S.theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
-      <button class="nitem" data-act="lock"><span class="glyph">🔒</span>Lock now</button>
-      <button class="nitem" data-act="logout"><span class="glyph">↪</span>Sign out</button>
+      <button class="nitem" data-act="theme"><span class="glyph">${icon(S.theme === 'dark' ? 'sun' : 'moon')}</span>${S.theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
+      <button class="nitem" data-act="lock"><span class="glyph">${icon('lock')}</span>Lock now</button>
+      <button class="nitem" data-act="logout"><span class="glyph">${icon('logout')}</span>Sign out</button>
     </div>
   </aside>
   ${S.drawer ? '<div class="scrim" data-act="drawer" aria-hidden="true"></div>' : ''}`;
@@ -157,17 +158,17 @@ export function topbarHtml(title, subtitle) {
     .map((w) => w[0].toUpperCase())
     .join('');
   return `<header class="topbar">
-    <button class="iconbtn only-mobile" data-act="drawer" aria-label="Open menu">☰</button>
+    <button class="iconbtn only-mobile" data-act="drawer" aria-label="Open menu">${icon('menu')}</button>
     <div class="tb-title"><h1>${esc(title)}</h1><div class="tbsub">${subtitle}</div></div>
     <div class="tb-actions">
       <span class="sync ${S.sync}" id="sync" title="${S.sync === 'live' ? 'Live sync connected' : 'Reconnecting'}"><i></i><span class="synctext">${S.sync === 'live' ? 'Live' : 'Sync'}</span></span>
       <div class="gsearch">
         <input id="gsearch" type="search" placeholder="Search this profile" value="${esc(S.q[S.tab] || '')}" aria-label="Search current profile">
       </div>
-      <button class="iconbtn bellbtn" data-act="bell" aria-label="Notifications">🔔${
+      <button class="iconbtn bellbtn" data-act="bell" aria-label="Notifications">${icon('bell')}${
         totalUnread() ? `<span class="dot">${totalUnread() > 9 ? '9+' : totalUnread()}</span>` : ''
       }</button>
-      <button class="iconbtn only-desktop" data-act="theme" aria-label="Toggle theme">${S.theme === 'dark' ? '☀' : '☾'}</button>
+      <button class="iconbtn only-desktop" data-act="theme" aria-label="Toggle theme">${icon(S.theme === 'dark' ? 'sun' : 'moon')}</button>
       <span class="avatar" title="${esc(S.me.name || '')} · ${esc(S.profile ? S.profile.role : '')}">${esc(initials || '?')}</span>
     </div>
   </header>`;
@@ -177,27 +178,27 @@ export function tabbarHtml() {
   const kind = currentKind();
   const tabs = navFor(kind).flatMap((s) => s.items);
   const quick = [
-    ['dashboard', 'Home', '◧'],
-    ['expenses', kind === 'office' ? 'Spend' : 'Spending', '₹'],
-    ['add', 'Add', '+'],
-    ['notifications', 'Alerts', '🔔'],
-    ['more', 'More', '⋯'],
+    ['dashboard', 'Home', 'home'],
+    ['expenses', kind === 'office' ? 'Spend' : 'Spending', 'wallet'],
+    ['add', 'Add', 'plus'],
+    ['notifications', 'Alerts', 'bell'],
+    ['more', 'More', 'more'],
   ];
   return `<nav class="tabbar" aria-label="Quick navigation">
     ${quick
       .map(([id, label, glyph]) => {
         if (id === 'add') {
           // + offers exactly two things: one entry by hand, or a file.
-          return `<button class="tabitem fab" data-act="addsheet" aria-label="Add"><span aria-hidden="true">+</span><small>Add</small></button>`;
+          return `<button class="tabitem fab" data-act="addsheet" aria-label="Add"><span aria-hidden="true">${icon('plus')}</span><small>Add</small></button>`;
         }
         if (id === 'more') {
-          return `<button class="tabitem${S.drawer ? ' on' : ''}" data-act="drawer" aria-label="More sections"><span aria-hidden="true">⋯</span><small>More</small>${
+          return `<button class="tabitem${S.drawer ? ' on' : ''}" data-act="drawer" aria-label="More sections"><span aria-hidden="true">${icon('more')}</span><small>More</small>${
             totalUnread() ? '<i class="tagdot"></i>' : ''
           }</button>`;
         }
         const exists = tabs.some((t) => t[0] === id);
         const on = S.tab === id;
-        return `<button class="tabitem${on ? ' on' : ''}" data-tab="${exists ? id : 'dashboard'}" aria-current="${on ? 'page' : 'false'}"><span aria-hidden="true">${glyph}</span><small>${label}</small>${
+        return `<button class="tabitem${on ? ' on' : ''}" data-tab="${exists ? id : 'dashboard'}" aria-current="${on ? 'page' : 'false'}"><span aria-hidden="true">${icon(glyph)}</span><small>${label}</small>${
           id === 'notifications' && totalUnread() ? '<i class="tagdot"></i>' : ''
         }</button>`;
       })

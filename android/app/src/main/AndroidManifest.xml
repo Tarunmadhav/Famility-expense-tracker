@@ -12,6 +12,10 @@
     <!-- Re-arms the 15-minute deadline check after a reboot: a setInexactRepeating
          alarm does not survive one, and reminders must still arrive the next day. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- A reminder must land at its due minute, not in the 11-minute window an
+         inexact alarm is allowed to drift into. Granted by default on Android 13;
+         the code checks canScheduleExactAlarms() and falls back when it is off. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!--
       allowBackup is off on purpose: the WebView keeps the session cookie and the
@@ -23,6 +27,7 @@
     <application
         android:label="Family Planner"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

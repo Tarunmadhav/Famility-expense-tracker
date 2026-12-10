@@ -7,6 +7,7 @@ import * as views from './views.js';
 import * as shell from './shell.js';
 import * as dashboard from './dashboard.js';
 import { createBackupFile, readBackupFile, restorePayload } from './backup.js';
+import { lockFailureMessage } from './lockmode.js';
 import {
   alertDigestText,
   buildICS,
@@ -78,6 +79,16 @@ const PROFILE_KEY = 'ffp_profile';
 function applyTheme(theme, persist = true) {
   S.theme = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', S.theme);
+  // The Android shell paints the status and navigation bars, and it starts from the
+  // phone's night mode. Telling it the app's own choice is what stops Dark in
+  // Settings from leaving a light status bar (and the reverse). A browser, or an
+  // older shell, has no bridge method and is simply skipped.
+  try {
+    const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
+    if (bridge && typeof bridge.setTheme === 'function') bridge.setTheme(S.theme);
+  } catch {
+    /* not the app */
+  }
   if (persist) {
     try {
       localStorage.setItem(THEME_KEY, S.theme);
@@ -734,7 +745,15 @@ window.__plannerHide = onAppHidden;
 window.addEventListener('pagehide', onAppHidden);
 
 function onAppVisible() {
-  if (S.view !== 'app' || S.locked) return;
+  if (S.view !== 'app') return;
+  if (S.locked) {
+    // Going Home locks the planner, and the lock screen is painted while the app
+    // is still in the background. A prompt opened then is torn down by the system
+    // on the way back, so it is asked for here, on the screen actually being
+    // looked at. autoPromptBiometric() only fires once per lock.
+    autoPromptBiometric();
+    return;
+  }
   if (S.lockMinutes && Date.now() - lastActive > S.lockMinutes * 60000) return lockNow();
   if (dirtyWhileHidden) {
     dirtyWhileHidden = false;
@@ -774,8 +793,56 @@ async function installApp() {
   toast('Use your browser menu → "Install app" / "Add to Home screen"');
 }
 
+/**
+ * The clock dial gets its own layer, not the shared modal slot: the form is itself
+ * in that slot, so clearing it would close the form the time is being set for.
+ */
+function clockSlot() {
+  let slot = document.getElementById('clocksheet');
+  if (!slot) {
+    slot = document.createElement('div');
+    slot.id = 'clocksheet';
+    document.body.appendChild(slot);
+  }
+  return slot;
+}
+
+/** Paints the clock dial over the form and wires the minute ring. */
+function renderClock() {
+  if (!S.clock) return;
+  const slot = clockSlot();
+  slot.innerHTML = views.clockHtml(S.clock.hour, S.clock.minute, S.clock.mode);
+  const face = slot.querySelector('.face');
+  if (!face || face.getAttribute('data-mode') !== 'minute') return;
+  // The minute ring reads the angle of the tap, so every minute is reachable; the
+  // labels every five are only a guide.
+  face.addEventListener('click', (event) => {
+    if (!S.clock || event.target.closest('[data-act]')) return;
+    const box = face.getBoundingClientRect();
+    const dx = event.clientX - (box.left + box.width / 2);
+    const dy = event.clientY - (box.top + box.height / 2);
+    if (Math.hypot(dx, dy) < 14) return;
+    let angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (angle < 0) angle += 360;
+    S.clock.minute = Math.round(angle / 6) % 60;
+    renderClock();
+  });
+}
+
+/** Closes only the dial; the form underneath stays exactly as it was. */
+function closeClock() {
+  S.clock = null;
+  const slot = document.getElementById('clocksheet');
+  if (slot) slot.innerHTML = '';
+}
+
 document.addEventListener('click', async (event) => {
   if (event.target.classList && event.target.classList.contains('modal') && !event.target.closest('[data-stop]')) {
+    // A tap on the dial's backdrop closes the dial only, never the form under it.
+    if (event.target.closest('#clocksheet')) {
+      closeClock();
+      return undefined;
+    }
     document.getElementById('modal').innerHTML = '';
     return;
   }
@@ -966,6 +1033,72 @@ document.addEventListener('click', async (event) => {
         render();
       });
       return undefined;
+    case 'time-clear': {
+      const box = target.closest('.timepick');
+      if (box) {
+        const hidden = box.querySelector('input[type="hidden"]');
+        if (hidden) hidden.value = '';
+        const shown = box.querySelector('.timeval');
+        if (shown) shown.textContent = 'Set time';
+      }
+      return undefined;
+    }
+    case 'time-open': {
+      const id = target.getAttribute('data-for');
+      const box = target.closest('.timepick');
+      const hidden = box && box.querySelector('input[type="hidden"]');
+      const cur = hidden && /^([01]\d|2[0-3]):[0-5]\d$/.test(hidden.value) ? hidden.value : '';
+      // Open on the hour when no time is set yet, so the first tap is the hour.
+      S.clock = {
+        id,
+        hour: cur ? Number(cur.slice(0, 2)) : 12,
+        minute: cur ? Number(cur.slice(3)) : 0,
+        mode: cur ? 'minute' : 'hour',
+      };
+      renderClock();
+      return undefined;
+    }
+    case 'clock-part': {
+      if (S.clock) {
+        S.clock.mode = target.getAttribute('data-mode') === 'hour' ? 'hour' : 'minute';
+        renderClock();
+      }
+      return undefined;
+    }
+    case 'clock-pick': {
+      if (S.clock) {
+        const v = Number(target.getAttribute('data-v')) || 0;
+        if (S.clock.mode === 'hour') {
+          S.clock.hour = v;
+          S.clock.mode = 'minute';
+        } else {
+          S.clock.minute = v;
+        }
+        renderClock();
+      }
+      return undefined;
+    }
+    case 'clock-ok': {
+      if (S.clock) {
+        const { id, hour, minute } = S.clock;
+        const text = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+        const hidden = document.getElementById(id);
+        if (hidden) hidden.value = text;
+        const shown = document.querySelector(`[data-act="time-open"][data-for="${id}"] .timeval`);
+        if (shown) shown.textContent = text;
+        closeClock();
+      }
+      return undefined;
+    }
+    case 'clock-cancel':
+      closeClock();
+      return undefined;
+    case 'lock-pin-mode':
+      // The keypad is the fallback, so it is asked for rather than shown. The
+      // automatic prompt has already had its one attempt by the time this link
+      // is visible.
+      S.lockPinMode = true;
+      return render();
     case 'lock-password': {
       const form = document.getElementById('lockpwfrm');
       if (form) form.style.display = 'block';
@@ -1166,7 +1299,7 @@ document.addEventListener('click', async (event) => {
         window.__plannerBiometric = null;
         if (timer) clearTimeout(timer);
         if (!ok) {
-          S.lockError = 'Not recognised. Use your PIN instead.';
+          S.lockError = lockFailureMessage('cancelled');
           render();
           return;
         }
@@ -1177,7 +1310,7 @@ document.addEventListener('click', async (event) => {
           // Offline or the server is unreachable: fail closed, keep the lock, and
           // offer the PIN. Sending somebody to the sign-in screen on a dropped
           // signal would lose the session for no reason.
-          S.lockError = 'Could not reach the server. Use your PIN instead.';
+          S.lockError = lockFailureMessage('offline');
           render();
           return;
         }
@@ -1200,7 +1333,7 @@ document.addEventListener('click', async (event) => {
       // back to the PIN instead of leaving a dead lock screen.
       timer = setTimeout(() => {
         finish(false);
-        S.lockError = 'The fingerprint prompt did not answer. Use your PIN.';
+        S.lockError = lockFailureMessage('timeout');
         render();
       }, 90_000);
       try {
@@ -1208,7 +1341,7 @@ document.addEventListener('click', async (event) => {
           settled = true;
           clearTimeout(timer);
           window.__plannerBiometric = null;
-          S.lockError = 'No fingerprint or face is set up on this phone. Use your PIN.';
+          S.lockError = lockFailureMessage('no-credential');
           render();
         }
       } catch {
@@ -1762,7 +1895,12 @@ function updateLockDots(count) {
 let biometricPrompted = false;
 
 function autoPromptBiometric() {
-  if (biometricPrompted) return;
+  // Once the PIN screen has been asked for, a prompt that appeared on top of it
+  // would be a second, unasked-for question.
+  if (biometricPrompted || S.lockPinMode) return;
+  // The system cancels a prompt that opens over a backgrounded app, so wait for
+  // the lock screen to be on screen. onAppVisible() asks again when it is.
+  if (document.hidden) return;
   const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
   if (!bridge || typeof bridge.hasBiometric !== 'function' || typeof bridge.promptBiometric !== 'function') return;
   let ready = false;
@@ -1786,6 +1924,7 @@ function lockNow() {
   if (S.locked) return;
   S.locked = true;
   S.lockError = '';
+  S.lockPinMode = false;
   // The lock is enforced on this device: the screen is replaced and the data in
   // memory is dropped. The server session is deliberately kept, because hiding the
   // app happens on every Home press and revoking there signed the user out
@@ -1822,10 +1961,10 @@ async function unlock(credentials) {
   } catch (err) {
     S.lockError =
       err.status === 429
-        ? 'Too many attempts. Wait 15 minutes.'
+        ? lockFailureMessage('lockout')
         : err.status === 403
-          ? 'This account has no PIN. Use the email and password option.'
-          : err.message || 'That PIN or password is incorrect';
+          ? lockFailureMessage('no-pin')
+          : err.message || lockFailureMessage('bad-secret');
     render();
     return;
   }

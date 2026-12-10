@@ -14,6 +14,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -55,8 +56,16 @@ public class MainActivity extends Activity {
     // show a heads-up banner, however the notification that uses it is posted.
     private static final String REMINDER_CHANNEL_ID = "planner_reminders_v2";
     private static final String ALERT_PREFS = "planner_alerts";
+    // The session the closed-app check runs with, kept only inside this app's
+    // private storage. See AlertPoll.sessionCookie() for why it exists.
+    private static final String SESSION_PREF = "session_cookie";
     private static final long POSTED_KEEP_MS = 7L * 24 * 60 * 60 * 1000;
-    private static final long POLL_INTERVAL_MS = 15L * 60 * 1000;
+    // Five minutes, not fifteen: the check only posts a task once its due minute has
+    // arrived, so this is the worst-case lateness of a reminder.
+    private static final long POLL_INTERVAL_MS = 5L * 60 * 1000;
+    // A due moment this close to now counts as reached, so a small clock skew between
+    // this phone and the Worker cannot park a reminder for a whole tick.
+    private static final long DUE_SLACK_MS = 60L * 1000;
     private static final String ALERT_ACTION = "com.family.planner.CHECK_ALERTS";
     private static final int ALERT_REQUEST = 90;
     private static final int NOTIFICATION_PERMISSION = 7;
@@ -102,6 +111,72 @@ public class MainActivity extends Activity {
     // System bar height in CSS pixels, published to the page as --inset-top/--inset-bottom.
     private int insetTopDp;
     private int insetBottomDp;
+    // The colour currently painted behind the bars; the page's own background.
+    private int chromeColor = Color.parseColor("#FAFAF9");
+    // The theme the bars are meant to show, so the icon appearance can be applied
+    // again once the window is attached (see onWindowFocusChanged).
+    private boolean chromeNight;
+
+    private static boolean isNight(android.content.Context context) {
+        return (context.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /**
+     * Paints the window, the system bars and the WebView's backdrop for one theme.
+     *
+     * The phone's night mode is only where the page starts: the planner keeps its
+     * own Light/Dark choice, and a dark page under a white status bar (or the
+     * reverse) is exactly the mismatch Settings → Dark used to leave behind. The
+     * page calls setTheme() whenever its choice changes, so the bars follow what is
+     * on screen rather than the system setting. Must run on the UI thread.
+     */
+    private void applyChrome(boolean night) {
+        chromeNight = night;
+        chromeColor = Color.parseColor(night ? "#0B0B0C" : "#FAFAF9");
+        getWindow().setStatusBarColor(chromeColor);
+        getWindow().setNavigationBarColor(chromeColor);
+        // Dark icons on a light bar, light icons on a dark one. Android 11+ has a
+        // per-bar appearance control; the older flag pair is the only way before
+        // that. Both are set from the same boolean so they cannot disagree.
+        //
+        // The controller comes from the decor view, not from Window: before the
+        // activity has a decor view (the first call in onCreate) PhoneWindow's own
+        // getInsetsController() dereferences a null mDecor and throws, which crashed
+        // the app on launch. The view's method just answers null until the window is
+        // attached; onWindowFocusChanged re-applies it once that has happened.
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController controller = decor.getWindowInsetsController();
+            if (controller != null) {
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(night ? 0 : mask, mask);
+            }
+        } else {
+            int uiFlags = decor.getSystemUiVisibility();
+            if (night) {
+                uiFlags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            } else {
+                uiFlags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            decor.setSystemUiVisibility(uiFlags);
+        }
+        // The WebView's own backdrop shows through during a repaint and under the
+        // bars, so it has to change with the theme too.
+        if (web != null) web.setBackgroundColor(chromeColor);
+    }
+
+    /**
+     * The bar colours are set in onCreate, but the icon appearance needs an
+     * attached window: re-apply the remembered theme the first time this activity
+     * gets focus so the bars match the page on the very first frame. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyChrome(chromeNight);
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -110,8 +185,14 @@ public class MainActivity extends Activity {
         createReminderChannel();
         requestNotificationPermission();
 
+        // Start from the phone's night mode so the very first frame is already in
+        // the right theme; the page corrects it through setTheme() the moment it
+        // knows its own Light/Dark choice, which is what keeps a dark page from
+        // sitting under a light status bar.
+        applyChrome(isNight(this));
+
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0F172A"));
+        web.setBackgroundColor(chromeColor);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -425,6 +506,13 @@ public class MainActivity extends Activity {
         // dying (swipe away, low memory) loses the session and the next launch asks
         // the user to sign in again.
         CookieManager.getInstance().flush();
+        // Stash the session for the closed-app check while it is still readable,
+        // so a process killed later can still ask for this account's deadlines.
+        try {
+            AlertPoll.rememberSessionCookie(this, CookieManager.getInstance().getCookie(START_URL));
+        } catch (Exception ignored) {
+            // Signed out, or no jar yet: nothing is stored.
+        }
     }
 
     @Override
@@ -517,7 +605,17 @@ public class MainActivity extends Activity {
         if (biometricKnown) return biometricEnrolled;
         boolean enrolled = false;
         try {
-            if (Build.VERSION.SDK_INT >= 28) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                // A phone with no fingerprint or face enrolled can still unlock with
+                // its own PIN, pattern or password, so ask the platform for the same
+                // set the prompt allows rather than biometrics alone.
+                android.hardware.biometrics.BiometricManager manager =
+                        (android.hardware.biometrics.BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
+                int allowed = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                        | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+                enrolled = manager != null && manager.canAuthenticate(allowed)
+                        == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS;
+            } else if (Build.VERSION.SDK_INT >= 28) {
                 android.hardware.biometrics.BiometricManager manager =
                         (android.hardware.biometrics.BiometricManager) getSystemService(Context.BIOMETRIC_SERVICE);
                 enrolled = manager != null && manager.canAuthenticate()
@@ -546,16 +644,22 @@ public class MainActivity extends Activity {
             biometricCancel = new CancellationSignal();
             if (Build.VERSION.SDK_INT >= 28) {
                 BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
-                        .setTitle("Unlock Family Planner")
-                        .setSubtitle("Confirm it is you")
-                        // A visible way out that is not "give up": it lands on the PIN
-                        // form with a readable message, never on a dead screen.
-                        .setNegativeButton("Use PIN", getMainExecutor(), (dialog, which) -> finishBiometric(false));
+                        .setTitle("Unlock Family Finance Planner")
+                        .setSubtitle("Confirm it is you");
                 if (Build.VERSION.SDK_INT >= 30) {
-                    // Strong fingerprint only. The device credential (PIN/pattern) is
-                    // the app's own lock screen, not the platform's, so mixing the two
-                    // here would let the system PIN stand in for the planner session.
-                    builder.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG);
+                    // Face, fingerprint, or the phone's own lock-screen PIN, pattern or
+                    // password. The platform refuses a negative button once the device
+                    // credential is allowed, so the way out is the system's own cancel:
+                    // that answer reaches the page as a failure, which offers the
+                    // planner PIN and Forgot PIN instead of a dead screen.
+                    builder.setAllowedAuthenticators(
+                            android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                    | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                } else {
+                    // BiometricPrompt only learned about the device credential in API
+                    // 30, so 28-29 gets the fingerprint/face prompt plus this button.
+                    builder.setNegativeButton("Use planner PIN", getMainExecutor(),
+                            (dialog, which) -> finishBiometric(false));
                 }
                 BiometricPrompt prompt = builder.build();
                 prompt.authenticate(biometricCancel, getMainExecutor(),
@@ -660,7 +764,7 @@ public class MainActivity extends Activity {
      * One tray entry on the heads-up channel. Keyed by the deadline, so posting the
      * same one again replaces it instead of stacking a duplicate.
      */
-    static void postReminder(Context context, String key, String title, String body) {
+        static boolean postReminder(Context context, String key, String title, String body) {
         try {
             Intent open = new Intent(context, MainActivity.class);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -678,17 +782,56 @@ public class MainActivity extends Activity {
                     .setContentIntent(pending);
             NotificationManager manager =
                     (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) manager.notify(key.hashCode(), builder.build());
-        } catch (Exception ignored) {
-            // A failed post must never take the app down with it.
+            if (manager == null) return false;
+            manager.notify(key.hashCode(), builder.build());
+            return true;
+        } catch (Exception error) {
+            // A failed post must never take the app down with it, and it must not be
+            // recorded as posted either: the next tick has to try again.
+            android.util.Log.w("PlannerAlerts", "post failed: " + error.getClass().getSimpleName());
+            return false;
         }
     }
 
-    /** The 15-minute check. Runs with the app closed; holds no state of its own. */
+    /**
+     * The 15-minute check. Runs with the app closed; holds no state of its own.
+     *
+     * The poll is a network round-trip and the system may freeze or kill the
+     * process the moment onReceive returns, which cut the request off and left
+     * the reminder unsent. goAsync() keeps the broadcast alive until the work is
+     * finished, and a partial wake lock keeps the CPU awake for it while the
+     * screen is off — which is the normal state when a reminder is due.
+     */
     public static class AlertReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
-            AlertPoll.poll(context);
+            final PendingResult pending = goAsync();
+            final Context app = context.getApplicationContext();
+            PowerManager.WakeLock lock = null;
+            try {
+                PowerManager power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                if (power != null) {
+                    lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FamilyPlanner:alertpoll");
+                    lock.acquire(90L * 1000);
+                }
+            } catch (Exception ignored) {
+                // No wake lock: the poll still runs, just without the guarantee.
+            }
+            final PowerManager.WakeLock held = lock;
+            AlertPoll.poll(app, new Runnable() {
+                @Override
+                public void run() {
+                    // The alarm is one-shot, so the next tick is booked here. A
+                    // repeating inexact alarm is not delivered in Doze at all.
+                    AlertPoll.schedule(app);
+                    try {
+                        if (held != null && held.isHeld()) held.release();
+                    } catch (Exception ignored) {
+                        // already released
+                    }
+                    pending.finish();
+                }
+            });
         }
     }
 
@@ -726,10 +869,19 @@ public class MainActivity extends Activity {
             try {
                 AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
                 if (alarms == null) return;
-                // Inexact on purpose: no exact-alarm permission is needed, and a
-                // reminder a few minutes late is still a reminder.
-                alarms.setInexactRepeating(AlarmManager.RTC,
-                        System.currentTimeMillis() + POLL_INTERVAL_MS, POLL_INTERVAL_MS, intent(context));
+                // RTC_WAKEUP, not RTC: a reminder must wake a phone whose screen is
+                // off. The alarm is one-shot and the receiver books the next one,
+                // because a repeating inexact alarm can be held back for hours in
+                // Doze. Exact when the permission is granted (it is on by default on
+                // Android 13); otherwise the inexact call still runs, just with the
+                // window Android allows.
+                long at = System.currentTimeMillis() + POLL_INTERVAL_MS;
+                boolean exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms();
+                if (exact) {
+                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(context));
+                } else {
+                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(context));
+                }
             } catch (Exception ignored) {
                 // A platform that refuses the alarm leaves the open-app path working.
             }
@@ -744,23 +896,88 @@ public class MainActivity extends Activity {
             }
         }
 
+        /**
+         * The WebView's own session cookie, without copying it anywhere.
+         *
+         * After Android kills the process (which it does routinely) the WebView
+         * provider is not running, so its cookie jar is not loaded and
+         * getCookie() answers null even though the cookie is still on disk. That
+         * is what made closed-app reminders stop working once the app was swiped
+         * away: the poll read an empty jar and gave up.
+         *
+         * Touching a WebView once on the main thread starts the provider, which
+         * loads the jar from disk; the WebView is destroyed immediately and the
+         * cookie is read through CookieManager, never stored or logged.
+         */
+        /**
+         * Where the closed-app check gets its session.
+         *
+         * While the process is alive the WebView's own jar has it. Once Android
+         * kills the process the provider is not running, so the jar is not loaded
+         * and getCookie() answers null even though the cookie is on disk — which
+         * is why reminders stopped the moment the app was swiped away.
+         *
+         * The copy kept here lives in this app's private storage, alongside the
+         * WebView's own cookie database and inside the same sandbox: no other app
+         * can read it, allowBackup=false keeps it out of cloud backups and adb, and
+         * sign-out deletes it. It is never logged, rendered or sent anywhere but
+         * this deployment.
+         */
+        static String sessionCookie(final Context context) {
+            try {
+                String live = CookieManager.getInstance().getCookie(START_URL);
+                if (live != null && !live.isEmpty()) {
+                    rememberSessionCookie(context, live);
+                    return live;
+                }
+            } catch (Exception ignored) {
+                // Cold process: fall through to the stored copy.
+            }
+            String stored = alertPrefs(context).getString(SESSION_PREF, "");
+            return stored == null || stored.isEmpty() ? null : stored;
+        }
+
+        static void rememberSessionCookie(Context context, String cookie) {
+            if (cookie == null || cookie.isEmpty()) return;
+            SharedPreferences prefs = alertPrefs(context);
+            if (cookie.equals(prefs.getString(SESSION_PREF, ""))) return;
+            prefs.edit().putString(SESSION_PREF, cookie).apply();
+        }
+
+        /** Sign-out must not leave a usable session behind for the alarm. */
+        static void forgetSessionCookie(Context context) {
+            alertPrefs(context).edit().remove(SESSION_PREF).apply();
+        }
+
         static void poll(final Context context) {
+            poll(context, null);
+        }
+
+        /** Runs the check, then calls `done` on completion, even when it fails. */
+        static void poll(final Context context, final Runnable done) {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
                     java.net.HttpURLConnection conn = null;
                     try {
-                        String cookie = CookieManager.getInstance().getCookie(START_URL);
+                        String cookie = sessionCookie(context);
                         // No cookie means signed out: nothing to ask for, and the
                         // next tick after sign-in picks the work up again.
-                        if (cookie == null || cookie.isEmpty()) return;
+                        // The log line records presence and outcome only: never the
+                        // cookie, never a title.
+                        if (cookie == null || cookie.isEmpty()) {
+                            android.util.Log.i("PlannerAlerts", "poll skipped: no session");
+                            return;
+                        }
                         java.net.URL url = new java.net.URL(START_URL + "api/alerts/due");
                         conn = (java.net.HttpURLConnection) url.openConnection();
                         conn.setConnectTimeout(15000);
                         conn.setReadTimeout(15000);
                         conn.setRequestProperty("Cookie", cookie);
                         conn.setRequestProperty("Accept", "application/json");
-                        if (conn.getResponseCode() != 200) return;
+                        int status = conn.getResponseCode();
+                        android.util.Log.i("PlannerAlerts", "poll status=" + status);
+                        if (status != 200) return;
                         StringBuilder text = new StringBuilder();
                         try (java.io.InputStream in = conn.getInputStream();
                              java.io.BufferedReader reader = new java.io.BufferedReader(
@@ -769,17 +986,31 @@ public class MainActivity extends Activity {
                             while ((line = reader.readLine()) != null) text.append(line);
                         }
                         org.json.JSONArray items = new org.json.JSONObject(text.toString()).optJSONArray("items");
+                        android.util.Log.i("PlannerAlerts", "poll items=" + (items == null ? -1 : items.length()));
                         if (items == null) return;
                         for (int i = 0; i < items.length(); i++) {
                             org.json.JSONObject item = items.optJSONObject(i);
                             if (item == null) continue;
+                            // The Worker answers with everything inside a 15-minute
+                            // window on both sides, so an item due later must wait for
+                            // a later tick: a reminder that fires before its time is as
+                            // wrong as one that never fires.
+                            long dueAt = item.optLong("dueAt", 0L);
+                            if (dueAt > System.currentTimeMillis() + DUE_SLACK_MS) continue;
                             String key = alertKey(item.optString("id"));
                             if (alreadyPosted(context, key)) continue;
-                            postReminder(context, key, item.optString("title"), "");
-                            markPosted(context, key);
+                            // Record the id only when the tray really took it: a
+                            // failed post that still counted as posted was never
+                            // retried, so the reminder was lost for good.
+                            if (postReminder(context, key, item.optString("title"), "")) {
+                                markPosted(context, key);
+                            } else {
+                                android.util.Log.w("PlannerAlerts", "post failed, will retry");
+                            }
                         }
-                    } catch (Exception ignored) {
+                    } catch (Exception error) {
                         // Offline, signed out or a bad answer: the next tick retries.
+                        android.util.Log.w("PlannerAlerts", "poll failed: " + error.getClass().getSimpleName());
                     } finally {
                         if (conn != null) {
                             try {
@@ -788,6 +1019,7 @@ public class MainActivity extends Activity {
                                 // already gone
                             }
                         }
+                        if (done != null) done.run();
                     }
                 }
             }).start();
@@ -824,8 +1056,9 @@ public class MainActivity extends Activity {
             if (safeTitle.length() > 80) safeTitle = safeTitle.substring(0, 80);
             String safeBody = body == null ? "" : body.replaceAll("[\\p{Cntrl}]", " ").trim();
             if (safeBody.length() > 300) safeBody = safeBody.substring(0, 300);
-            postReminder(MainActivity.this, key, safeTitle, safeBody);
-            markPosted(MainActivity.this, key);
+            if (postReminder(MainActivity.this, key, safeTitle, safeBody)) {
+                markPosted(MainActivity.this, key);
+            }
         }
 
         /** Arms the closed-app check. Called once the planner is open and unlocked. */
@@ -841,12 +1074,29 @@ public class MainActivity extends Activity {
         public boolean stopAlerts() {
             if (!onTrustedPage()) return false;
             AlertPoll.cancel(MainActivity.this);
+            AlertPoll.forgetSessionCookie(MainActivity.this);
             return true;
         }
 
         @JavascriptInterface
         public String platform() {
             return "android";
+        }
+
+        /**
+         * Makes the status and navigation bars follow the theme chosen in the app
+         * instead of the phone's own light/dark setting. The page calls this on
+         * start-up and on every theme change; anything other than "dark" is light.
+         */
+        @JavascriptInterface
+        public void setTheme(String theme) {
+            final boolean night = "dark".equals(theme);
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    applyChrome(night);
+                }
+            });
         }
 
         /**

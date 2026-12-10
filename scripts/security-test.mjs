@@ -246,14 +246,9 @@ async function main() {
   ok('viewer cannot promote themselves', viewerPromote.status === 403, String(viewerPromote.status));
 
   const memberSnapshot = await call('/api/admin/snapshot', { cookie: member, profile: family.id });
-  ok('credential snapshot is closed to members', memberSnapshot.status === 403, String(memberSnapshot.status));
-
+  ok('the snapshot route is removed', memberSnapshot.status === 404, String(memberSnapshot.status));
   const ownerSnapshot = await call('/api/admin/snapshot', { cookie: owner, profile: family.id });
-  ok(
-    'credential snapshot stays off unless migration mode is enabled',
-    ownerSnapshot.status === 404,
-    String(ownerSnapshot.status),
-  );
+  ok('an owner cannot export a snapshot either', ownerSnapshot.status === 404, String(ownerSnapshot.status));
 
   const foreignUnsub = await call('/api/push/unsubscribe', {
     method: 'POST',

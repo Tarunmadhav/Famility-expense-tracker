@@ -2,6 +2,8 @@
 
 import { COLLECTIONS } from './entities.js';
 import { deadlineItems } from './deadlines.js';
+import { icon } from './icons.js';
+import { lockMode } from './lockmode.js';
 
 /*
  * Closed-app push needs Firebase Cloud Messaging, which needs
@@ -178,7 +180,7 @@ export function updateBannerHtml() {
 
 function cellHtml(field, value) {
   if (field.t === 'file') {
-    return value ? `<td class="filecell"><a href="/api/files/${esc(value)}" target="_blank" rel="noopener" title="Open attachment">📎</a></td>` : '<td class="mut">—</td>';
+    return value ? `<td class="filecell"><a href="/api/files/${esc(value)}" target="_blank" rel="noopener" title="Open attachment">${icon('clip')}</a></td>` : '<td class="mut">—</td>';
   }
   if (field.t === 'money') return `<td class="num">${value === '' || value == null ? '' : money(value)}</td>`;
   if (field.t === 'pct') return `<td class="num">${value === '' || value == null ? '' : `${(num(value) * 100).toFixed(2)}%`}</td>`;
@@ -281,7 +283,7 @@ export function tableView(collection) {
     const rels = [...new Set((S.db.contacts || []).map((c) => c.rel).filter(Boolean))].sort();
     html += `<select data-f="rel"><option value="">All relationships</option>${rels.map((r) => `<option${S.filter.rel === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
   }
-  html += `<button class="btn" style="background:${def.dark}" data-act="add" data-ek="${collection}">+ Add</button><button class="btn g" data-act="csv" data-ek="${collection}">Export</button><button class="btn g" data-act="template" data-ek="${collection}">Template</button><button class="btn g" data-act="impcsv" data-ek="${collection}">Import</button>`;
+  html += `<button class="btn" data-act="add" data-ek="${collection}">${icon('plus')} Add</button><button class="btn g" data-act="csv" data-ek="${collection}">Export</button><button class="btn g" data-act="template" data-ek="${collection}">Template</button><button class="btn g" data-act="impcsv" data-ek="${collection}">Import</button>`;
   html += `<span class="mut right">${total.toLocaleString('en-IN')} row${total === 1 ? '' : 's'}</span></div>`;
 
   // Fields of type 'hidden' carry the derived UTC instant; they are the same
@@ -301,12 +303,12 @@ export function tableView(collection) {
     computedColumns(collection, r).forEach((c) => { html += `<td${c.badge ? '' : ' class="num"'}>${c.badge ? stat(c.v) : esc(c.v === '' ? '' : c.v)}</td>`; });
     html += '<td class="act">';
     if (DONE_BUTTON[collection] && r.status !== DONE_BUTTON[collection]) {
-      html += `<button class="btn s ok" data-act="done" data-ek="${collection}" data-id="${esc(r.id)}">✓ ${collection === 'diary' ? 'Done' : 'Paid'}</button> `;
+      html += `<button class="btn s ok" data-act="done" data-ek="${collection}" data-id="${esc(r.id)}">${icon('check')} ${collection === 'diary' ? 'Done' : 'Paid'}</button> `;
     }
     if ((collection === 'payments' || collection === 'diary' || collection === 'insurance')) {
-      html += `<a class="btn s g" target="_blank" rel="noopener" href="${esc(googleCalendarLink(collection, r))}">📅</a> `;
+      html += `<a class="btn s g" target="_blank" rel="noopener" title="Add to calendar" aria-label="Add to calendar" href="${esc(googleCalendarLink(collection, r))}">${icon('calendar')}</a> `;
     }
-    html += `<button class="btn s g" data-act="edit" data-ek="${collection}" data-id="${esc(r.id)}">Edit</button> <button class="btn s r" data-act="del" data-ek="${collection}" data-id="${esc(r.id)}">✕</button></td></tr>`;
+    html += `<button class="btn s g" data-act="edit" data-ek="${collection}" data-id="${esc(r.id)}">Edit</button> <button class="btn s r" data-act="del" data-ek="${collection}" data-id="${esc(r.id)}" aria-label="Delete row">${icon('close')}</button></td></tr>`;
   });
   if (!visible.length) {
     html += `<tr><td colspan="${cols.length + (COMPUTED_HEADERS[collection] || []).length + 1}" class="mut">No rows</td></tr>`;
@@ -318,13 +320,13 @@ export function tableView(collection) {
   }
 
   if (pages > 1) {
-    html += `<div class="pg"><button class="btn s g" data-act="pg" data-ek="${collection}" data-d="-1">◀</button> Page ${page + 1} / ${pages} <button class="btn s g" data-act="pg" data-ek="${collection}" data-d="1">▶</button></div>`;
+    html += `<div class="pg"><button class="btn s g" data-act="pg" data-ek="${collection}" data-d="-1" aria-label="Previous page">${icon('left')}</button> Page ${page + 1} / ${pages} <button class="btn s g" data-act="pg" data-ek="${collection}" data-d="1" aria-label="Next page">${icon('right')}</button></div>`;
   }
   return html;
 }
 
 export function budgetView() {
-  return `<div class="bar" style="background:#15803D">INCOME STREAMS</div>${tableView('budgetIn')}<div class="bar" style="background:#B91C1C">MONTHLY EXPENSES &amp; COMMITMENTS</div>${tableView('budgetEx')}`;
+  return `<div class="bar">Income streams</div>${tableView('budgetIn')}<div class="bar">Monthly expenses &amp; commitments</div>${tableView('budgetEx')}`;
 }
 
 /* --------------------------------------------------------------- settings */
@@ -547,7 +549,7 @@ export function settingsView() {
          <p class="mut">Tasks with a due time are mirrored into a calendar this app creates. Nothing is written until that Google client exists on the deployment.</p>`
       : `<p class="mut" style="margin-top:0">Tasks with a due time appear in a calendar called <b>Family Finance Planner</b>. The calendar.app.created scope means the app only sees and changes the calendar it created.</p>
          ${S.calendarSync.linked && S.calendarSync.failed ? `<div class="mrow"><span>Gave up after 5 tries</span><b>${Number(S.calendarSync.failed)}</b></div>` : ''}
-         ${S.calendarSync.lastError ? `<p class="hint mut" style="color:#b91c1c">Last sync error: ${esc(S.calendarSync.lastError)}</p>` : ''}
+         ${S.calendarSync.lastError ? `<p class="hint mut" style="color:var(--bad)">Last sync error: ${esc(S.calendarSync.lastError)}</p>` : ''}
          <div class="tools" style="margin-top:10px">${
            S.calendarSync.linked
              ? '<button class="btn g" data-act="calendar-unlink">Disconnect</button>'
@@ -702,11 +704,19 @@ export function formHtml(collection, record, isNew) {
     } else if (f.t === 'date') {
       html += `<input id="${id}" type="date" value="${esc(/^\d{4}-\d{2}-\d{2}/.test(value) ? String(value).slice(0, 10) : '')}">`;
     } else if (f.t === 'time') {
-      // A plain HH:MM box rather than the native picker: on the test phone's
-      // WebView the picker closed with its value dropped, which silently turned
-      // every task into an all-day one and so silenced its reminder. Optional:
-      // left empty the task stays an all-day deadline.
-      html += `<input id="${id}" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="HH:MM" value="${esc(/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : '')}">`;
+      // A clock, not a keyboard: the button opens a dial of numbers. The chosen
+      // time lives in the hidden input the form saves, so a dial that is cancelled
+      // leaves the saved value alone instead of wiping it and silently turning the
+      // task into an all-day one. Optional: left empty the task is all-day.
+      const current = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value)) ? String(value) : '';
+      html += `<div class="timepick">
+        <input id="${id}" type="hidden" value="${esc(current)}">
+        <button type="button" class="timebtn" data-act="time-open" data-for="${id}" aria-label="${esc(f.l)}">
+          <span class="clockicon" aria-hidden="true"></span>
+          <span class="timeval">${current ? esc(current) : 'Set time'}</span>
+        </button>
+        <button type="button" class="btn s g" data-act="time-clear">Clear</button>
+      </div>`;
     } else if (f.t === 'file') {
       html += `<input id="${id}" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" data-file-field="1"${value ? ` data-file-id="${esc(value)}"` : ''}>
         <div class="filemeta mut" id="filelabel">${value ? 'Attached document' : 'No file attached (max 8 MB)'}</div>
@@ -718,8 +728,54 @@ export function formHtml(collection, record, isNew) {
     }
     html += '</div>';
   });
-  html += `<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn" style="background:${def.dark}">Save</button></div></form></div></div>`;
+  html += `<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn">Save</button></div></form></div></div>`;
   return html;
+}
+
+/**
+ * The dial the due-time button opens. Hour first (00-11 on the inner ring, 12-23
+ * on the outer one), then minutes in fives, with a step button for the odd minute
+ * so a 22:12 reminder stays 22:12. Pure markup: the app wires the taps.
+ */
+export function clockHtml(hour, minute, mode) {
+  const h = Number.isInteger(hour) ? ((hour % 24) + 24) % 24 : 0;
+  const m = Number.isInteger(minute) ? Math.min(59, Math.max(0, minute)) : 0;
+  const two = (n) => String(n).padStart(2, '0');
+  const place = (index, count, radius) => {
+    const a = (index / count) * 2 * Math.PI;
+    return `left:calc(50% + ${(Math.sin(a) * radius).toFixed(1)}px);top:calc(50% - ${(Math.cos(a) * radius).toFixed(1)}px)`;
+  };
+  let face = '';
+  if (mode === 'hour') {
+    for (let v = 0; v < 24; v += 1) {
+      const outer = v >= 12;
+      face += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, 12, outer ? 108 : 70)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
+    }
+  } else {
+    // Every minute, not just the fives: sixty marks round the ring, with a label
+    // at each five. The tap position sets the minute, so any value is reachable.
+    for (let v = 0; v < 60; v += 1) {
+      face += `<span class="tick${v % 5 === 0 ? ' big' : ''}${v === m ? ' on' : ''}" style="${place(v, 60, 122)}"></span>`;
+    }
+    for (let v = 0; v < 60; v += 5) {
+      face += `<span class="lbl${v === m ? ' on' : ''}" style="${place(v, 60, 98)}">${two(v)}</span>`;
+    }
+  }
+  // No data-act on the backdrop: the minute ring answers its own taps, and the
+  // Cancel button is the deliberate way out.
+  return `<div class="modal"><div class="box clockpick" data-stop="1" style="max-width:360px">
+    <h2 style="margin:0 0 2px">Set time</h2>
+    <div class="clockhead">
+      <button type="button" class="clockpart${mode === 'hour' ? ' on' : ''}" data-act="clock-part" data-mode="hour">${two(h)}</button>
+      <span class="clocksep">:</span>
+      <button type="button" class="clockpart${mode === 'minute' ? ' on' : ''}" data-act="clock-part" data-mode="minute">${two(m)}</button>
+    </div>
+    <p class="mut" style="margin:0 0 8px">${mode === 'hour' ? 'Tap the hour' : 'Tap the minutes'}</p>
+    <div class="face" data-mode="${mode}">${face}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button type="button" class="btn g" data-act="clock-cancel">Cancel</button>
+      <button type="button" class="btn" data-act="clock-ok">OK</button>
+    </div></div></div>`;
 }
 
 /* ------------------------------------------------------------- quick add */
@@ -749,7 +805,7 @@ export function quickEntryHtml() {
       <div class="fld"><label for="q_cat">Category</label><input id="q_cat" type="text" placeholder="Groceries"></div>
       <div class="fld"><label for="q_note">Note</label><input id="q_note" type="text" placeholder="Optional"></div>
       <div class="fld"><label for="q_book">Book</label><select id="q_book">${options}</select></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn" style="background:${COLLECTIONS.expenses.dark}">Save</button></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn g" data-act="close">Cancel</button><button class="btn">Save</button></div>
     </form></div></div>`;
 }
 
@@ -768,12 +824,13 @@ export function lockDots(count = 0) {
 }
 
 export function lockHtml(message = '') {
+  // A phone that cannot ask the system goes straight to the PIN: a fingerprint
+  // button that cannot succeed would be the only way off the lock screen.
+  const { showPin: pinMode, lead } = lockMode(biometricState(), S.lockPinMode);
   return `<div class="lockwrap"><div class="lockbox">
     <div class="brand"><span class="logo">₹</span><div><h1>Family Finance Planner</h1><div class="mut">Locked after inactivity</div></div></div>
-    <h2>Unlock to continue</h2>
-    <p>Your data was cleared from this screen while it was locked.</p>
-    ${biometricButtonHtml()}
-    <form id="lockfrm">
+    <p class="locklead">${esc(lead)}</p>
+    ${pinMode ? `<form id="lockfrm">
       <!-- The PIN is typed on the app's own keypad, not the OS keyboard: a numeric
            PIN box summoned a full QWERTY keyboard on a phone, which is slower and
            hides half the screen. The input stays for password managers and for a
@@ -786,10 +843,13 @@ export function lockHtml(message = '') {
         <button type="button" class="key" data-act="lock-key" data-key="0">0</button>
         <button type="button" class="key" data-act="lock-key" data-key="back" aria-label="Delete">⌫</button>
       </div>
-      <button class="btn">Unlock</button></form>
+      <button class="btn wide">Unlock</button></form>` : '<button class="btn wide bio" data-act="bio-unlock">Unlock</button>'}
     <div class="lockerr" id="lockerr">${esc(message)}</div>
-    <p class="authswitch"><button class="linkbtn" data-act="lock-forgot">Forgot PIN?</button><br>
-      <button class="linkbtn" data-act="lock-password">Use password instead</button></p>
+    <p class="authswitch">
+      ${pinMode
+        ? '<button class="linkbtn" data-act="lock-password">Use password instead</button>'
+        : '<button class="linkbtn" data-act="lock-pin-mode">Use planner PIN</button>'}
+      <button class="linkbtn" data-act="lock-forgot">Forgot PIN?</button></p>
     <form id="lockpwfrm" style="display:none">
       <div class="fld"><label for="lockemail">Email</label><input id="lockemail" type="email" autocomplete="username"></div>
       <div class="fld"><label for="lockpass">Password</label><input id="lockpass" type="password" autocomplete="current-password"></div>
@@ -798,23 +858,23 @@ export function lockHtml(message = '') {
 }
 
 /**
- * The Android shell can check a fingerprint or face on the device. Node has no
- * bridge, and a browser has none either, so this is asked per render and never
- * assumed. A throw from the bridge just means "no button".
+ * How this device can prove who is holding it.
+ *
+ * 'ready'  — the Android shell has a system credential to ask for: a fingerprint,
+ *            face unlock, or the phone's own PIN, pattern or password.
+ * 'none'   — the shell is here but nothing is enrolled, so offering a prompt would
+ *            dead-end and the planner PIN is the only way in.
+ * 'no-bridge' — a browser or an older build: there is nothing to ask.
+ *
+ * Asked per render and never assumed; a throw from the bridge means 'no-bridge'.
  */
-function biometricButtonHtml() {
+function biometricState() {
   try {
     const bridge = typeof window !== 'undefined' ? window.AndroidBridge : null;
-    if (!bridge || typeof bridge.hasBiometric !== 'function') return '';
-    if (!bridge.hasBiometric()) {
-      // Nothing enrolled: say what to do instead of offering a button that would
-      // dead-end, and never claim the phone can unlock by itself.
-      return '<p class="hint mut">Set up fingerprint in phone settings to use it here.</p>';
-    }
-    // The fastest way in on a phone that has a credential enrolled, so it leads.
-    return '<button class="btn bio" data-act="bio-unlock">Use fingerprint</button>';
+    if (!bridge || typeof bridge.hasBiometric !== 'function') return 'no-bridge';
+    return bridge.hasBiometric() ? 'ready' : 'none';
   } catch {
-    return '';
+    return 'no-bridge';
   }
 }
 
@@ -962,7 +1022,7 @@ function memberCard(m) {
     <div class="memberlinks">
       ${m.mobile ? `<a class="btn s g" href="tel:${esc(String(m.mobile).replace(/\s/g, ''))}">Call</a>` : ''}
       <button class="btn s g" data-act="edit" data-ek="family" data-id="${esc(m.id)}">Edit</button>
-      <button class="btn s r" data-act="del" data-ek="family" data-id="${esc(m.id)}">✕</button>
+      <button class="btn s r" data-act="del" data-ek="family" data-id="${esc(m.id)}" aria-label="Remove member">${icon('close')}</button>
     </div>
   </div>`;
 }
@@ -994,7 +1054,7 @@ export function subscriptionsView() {
     ['YEARLY COST', money(monthly * 12), '#6D28D9'],
     ['NEXT RENEWAL', soonest ? `${daysTo(soonest.nextDue)}d · ${esc(soonest.service)}` : '-', '#0F766E'],
   ];
-  return `<div class="bar" style="background:#7C3AED">SUBSCRIPTION OVERVIEW</div>
+  return `<div class="bar">Subscription overview</div>
     <div class="grid kpis">${cards.map((c) => `<div class="kpi" style="--c:${c[2]}"><div class="l">${c[0]}</div><div class="v">${c[1]}</div></div>`).join('')}</div>
     ${watch('RENEWING SOON', '#7C3AED', '#EDE9FE', ['Service', 'Plan', 'Amount', 'Cycle', 'Next renewal', 'In (days)'], upcoming.map((s) => [esc(s.service), esc(s.plan), money(s.amount), esc(s.cycle), dfmt(s.nextDue), daysTo(s.nextDue)]))}
     <div class="card" style="margin-top:12px"><h2>All subscriptions</h2>${tableView('subscriptions')}</div>`;
@@ -1003,7 +1063,7 @@ export function subscriptionsView() {
 export function familyView() {
   const members = S.db.family || [];
   return `<div class="card"><div class="tools"><h2 style="margin:0">Family members</h2>
-      <button class="btn" style="background:${COLLECTIONS.family.dark}" data-act="add" data-ek="family">+ Add member</button>
+      <button class="btn" data-act="add" data-ek="family">${icon('plus')} Add member</button>
       <button class="btn g" data-act="csv" data-ek="family">Export</button>
       <button class="btn g" data-act="template" data-ek="family">Template</button>
       <button class="btn g" data-act="impcsv" data-ek="family">Import</button>

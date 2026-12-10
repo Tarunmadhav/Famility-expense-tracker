@@ -53,6 +53,7 @@ import {
   markRead,
   pruneChanges,
   recordAuthFailure,
+  resetPinWithCredentials,
   seedDatabase,
   setMeta,
   sweep,
@@ -136,7 +137,7 @@ import {
 } from './profiles.js';
 
 /** Build/api version reported to clients; bump when the API contract changes. */
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.9.3';
 const API_VERSION = 14;
 
 /** Content sniffing: the browser-declared type is never trusted. */
@@ -152,29 +153,6 @@ function sniffMime(head) {
 const COOKIE = 'ffp_session';
 const PIN_RE = /^\d{4,12}$/;
 
-/**
- * Tables carried over when the household moves to another Cloudflare account.
- * `sessions` is deliberately absent: session tokens are bound to this origin's cookie
- * and cannot be reused elsewhere. `auth_fails` and `rate_limits` are transient abuse
- * counters that must not lock the owner out of the new deployment.
- * See migration/DATABASE_MIGRATION.md. This route is temporary: remove it after the move.
- */
-const SNAPSHOT_TABLES = [
-  'meta',
-  'users',
-  'credentials',
-  'records',
-  'changes',
-  'notifications',
-  'push_subs',
-  'files',
-  'ai_connections',
-  'family_invites',
-  'profiles',
-  'profile_members',
-  'audit_log',
-];
-const SNAPSHOT_PAGE = 500;
 
 export default {
   /** Cron Trigger: only accounts with automatic backup on are touched. */
@@ -869,6 +847,35 @@ async function handleApi(request, env, ctx, url) {
     const token = await createSession(env, user.id, request);
     await audit(env, { action: 'auth.login', actor: user.id, detail: body.email ? 'password' : 'pin' });
     return json({ ok: true, user }, 200, { 'Set-Cookie': sessionCookie(token, url) });
+  }
+
+  // Reset the household PIN with the account email and password. Callable while
+  // signed out, so it carries exactly what /api/auth/login carries: same-origin,
+  // the per-IP lockout and the failed-attempt counter. Every other session for the
+  // account is dropped, because a PIN reset is what someone does when the old PIN
+  // may be in the wrong hands.
+  if (path === '/api/auth/reset-pin' && method === 'POST') {
+    if (!sameOrigin(request, url)) throw new HttpError(403, 'Cross-origin request blocked');
+    const ip = clientIp(request);
+    if (await isLockedOut(env, ip)) {
+      throw new HttpError(429, 'Too many attempts. Wait 15 minutes and try again.');
+    }
+    const body = await readJson(request);
+    const email = String(body.email || '').trim();
+    const password = String(body.password || '');
+    const newPin = String(body.newPin || '');
+    if (!email || !password) throw new HttpError(400, 'Email and password are required');
+    if (!PIN_RE.test(newPin)) throw new HttpError(400, 'PIN must be 4-12 digits');
+    const userId = await resetPinWithCredentials(env, email, password, newPin);
+    if (!userId) {
+      await recordAuthFailure(env, ip);
+      await audit(env, { action: 'auth.reset_pin_failed' });
+      throw new HttpError(401, 'Email or password is incorrect');
+    }
+    await clearAuthFailures(env, ip);
+    await deleteUserSessions(env, userId, null);
+    await audit(env, { action: 'auth.reset_pin', actor: userId });
+    return json({ ok: true });
   }
 
   // Forgot PIN / password: a single-use recovery code is the only proof accepted
@@ -1896,24 +1903,6 @@ async function handleApi(request, env, ctx, url) {
     return json({ ok: true });
   }
 
-  /* ------------------------------------------------- migration snapshot */
-
-  // Owner-only, read-only dump of everything a migration must carry. Deployed only
-  // for the duration of the move; see migration/SECURITY_CHECKLIST.md.
-  // This dump contains password hashes and the VAPID private key, so it only
-  // exists while a migration is explicitly switched on. Without the flag the
-  // route behaves as if it were never deployed.
-  if (path === '/api/admin/snapshot' && method === 'GET') {
-    if (String(env.MIGRATION_MODE || '') !== '1') throw new HttpError(404, 'Not found');
-    if ((await memberRole(env, session.userId)) !== 'owner') {
-      throw new HttpError(403, 'Only the household owner can export a snapshot');
-    }
-    const snapshot = await exportSnapshot(env);
-    return json(snapshot, 200, {
-      'Content-Disposition': `attachment; filename="family-planner-snapshot-${snapshot.exportedAt.replace(/[:.]/g, '-')}.json"`,
-      'Cache-Control': 'no-store',
-    });
-  }
 
   if (path === '/api/admin/reset' && method === 'POST') {
     if (!devToolsEnabled(env)) throw new HttpError(404, 'Not found');
@@ -2070,71 +2059,6 @@ function pathOf(request) {
   }
 }
 
-/**
- * Read every migratable table into one object. Paginated with keyset cursors so a large
- * ledger cannot exhaust Worker memory, and so concurrent writes during the export cannot
- * make rows silently shift between pages the way OFFSET would. Read-only by construction.
- */
-async function exportSnapshot(env) {
-  const all = async (sql, bind = []) => (await env.DB.prepare(sql).bind(...bind).all()).results || [];
-
-  const pageLoop = async (first, step, advance) => {
-    const rows = [];
-    let cursor = null;
-    for (let page = 0; page < 400; page += 1) {
-      const batch = cursor ? await all(step, cursor) : await all(first);
-      rows.push(...batch);
-      if (batch.length < SNAPSHOT_PAGE) break;
-      cursor = advance(batch[batch.length - 1]);
-    }
-    return rows;
-  };
-
-  const tables = {};
-  for (const name of SNAPSHOT_TABLES) tables[name] = [];
-
-  // Small tables: a single read is enough and keeps the code obvious.
-  tables.meta = await all('SELECT * FROM meta ORDER BY k');
-  tables.users = await all('SELECT * FROM users ORDER BY created_at, id');
-  tables.credentials = await all('SELECT * FROM credentials ORDER BY created_at, user_id');
-  tables.push_subs = await all('SELECT * FROM push_subs ORDER BY created_at, id');
-  tables.files = await all('SELECT * FROM files ORDER BY created_at, id');
-  tables.ai_connections = await all('SELECT * FROM ai_connections ORDER BY created_at, id');
-  tables.family_invites = await all('SELECT * FROM family_invites ORDER BY expires_at, code');
-  tables.profiles = await all('SELECT * FROM profiles ORDER BY created_at, id');
-  tables.profile_members = await pageLoop(
-    `SELECT * FROM profile_members ORDER BY profile_id, user_id LIMIT ${SNAPSHOT_PAGE}`,
-    `SELECT * FROM profile_members WHERE (profile_id, user_id) > (?, ?) ORDER BY profile_id, user_id LIMIT ${SNAPSHOT_PAGE}`,
-    (row) => [row.profile_id, row.user_id],
-  );
-  tables.audit_log = await pageLoop(
-    `SELECT * FROM audit_log ORDER BY id LIMIT ${SNAPSHOT_PAGE}`,
-    `SELECT * FROM audit_log WHERE id > ? ORDER BY id LIMIT ${SNAPSHOT_PAGE}`,
-    (row) => [row.id],
-  );
-
-  tables.records = await pageLoop(
-    `SELECT * FROM records ORDER BY space, collection, id LIMIT ${SNAPSHOT_PAGE}`,
-    `SELECT * FROM records WHERE (space, collection, id) > (?, ?, ?) ORDER BY space, collection, id LIMIT ${SNAPSHOT_PAGE}`,
-    (row) => [row.space, row.collection, row.id],
-  );
-  tables.changes = await pageLoop(
-    `SELECT * FROM changes ORDER BY seq LIMIT ${SNAPSHOT_PAGE}`,
-    `SELECT * FROM changes WHERE seq > ? ORDER BY seq LIMIT ${SNAPSHOT_PAGE}`,
-    (row) => [row.seq],
-  );
-  tables.notifications = await pageLoop(
-    `SELECT * FROM notifications ORDER BY created_at, id LIMIT ${SNAPSHOT_PAGE}`,
-    `SELECT * FROM notifications WHERE (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ${SNAPSHOT_PAGE}`,
-    (row) => [row.created_at, row.id],
-  );
-
-  const counts = {};
-  for (const name of SNAPSHOT_TABLES) counts[name] = tables[name].length;
-  const schemaRow = tables.meta.find((row) => row.k === 'schema');
-
-  return { exportedAt: new Date().toISOString(), schema: schemaRow ? schemaRow.v : null, counts, tables };
-}
 
 async function runBackground(env) {
   try {
