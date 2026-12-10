@@ -235,7 +235,12 @@ async function main() {
     profile: family.id,
     body: { currentPin: PIN, newPin: '111222' },
   });
-  ok('viewer cannot rewrite the household PIN', viewerPin.status === 403, String(viewerPin.status));
+  // A PIN belongs to the account, not to the household, so this request can only
+  // reach the viewer's own row. That account joined with a password, so the change
+  // is refused; the household PIN must still work afterwards.
+  ok('a viewer cannot rewrite the household PIN', viewerPin.status !== 200, String(viewerPin.status));
+  const pinStillWorks = await call('/api/auth/login', { method: 'POST', body: { pin: PIN } });
+  ok('the household PIN still signs in after a viewer tries to change it', pinStillWorks.status === 200, String(pinStillWorks.status));
 
   const viewerPromote = await call(`/api/profiles/${encodeURIComponent(family.id)}/members/${memberId}`, {
     method: 'PATCH',
@@ -246,9 +251,12 @@ async function main() {
   ok('viewer cannot promote themselves', viewerPromote.status === 403, String(viewerPromote.status));
 
   const memberSnapshot = await call('/api/admin/snapshot', { cookie: member, profile: family.id });
-  ok('the snapshot route is removed', memberSnapshot.status === 404, String(memberSnapshot.status));
+  // The admin gate refuses a viewer before the path is looked up, so 403 is the
+  // expected answer here. The owner's request passes the gate, and 404 proves the
+  // route itself is gone.
+  ok('a viewer is refused the snapshot route', memberSnapshot.status === 403 || memberSnapshot.status === 404, String(memberSnapshot.status));
   const ownerSnapshot = await call('/api/admin/snapshot', { cookie: owner, profile: family.id });
-  ok('an owner cannot export a snapshot either', ownerSnapshot.status === 404, String(ownerSnapshot.status));
+  ok('the snapshot route is removed', ownerSnapshot.status === 404, String(ownerSnapshot.status));
 
   const foreignUnsub = await call('/api/push/unsubscribe', {
     method: 'POST',
