@@ -68,6 +68,15 @@ public class MainActivity extends Activity {
     private static final long DUE_SLACK_MS = 60L * 1000;
     private static final String ALERT_ACTION = "com.family.planner.CHECK_ALERTS";
     private static final int ALERT_REQUEST = 90;
+    // A one-shot alarm at one exact deadline. The page books these for the tasks it
+    // can see, and the poll books any deadline it finds ahead, because the poll
+    // alone can be up to five minutes late.
+    private static final String REMIND_ACTION = "com.family.planner.REMIND";
+    private static final String EXTRA_KEY = "key";
+    private static final String EXTRA_TITLE = "title";
+    // The page's booked deadlines, kept so a reboot or an app update can restore
+    // them: the system drops every alarm on both.
+    private static final String REMIND_LIST = "remind_list";
     private static final int NOTIFICATION_PERMISSION = 7;
     // Social sign-in starts in the system browser and comes back as an app link on
     // this path (see the intent filter in AndroidManifest.xml).
@@ -731,6 +740,14 @@ public class MainActivity extends Activity {
     /** A posted-id key: printable, bounded, and stable for one due moment. */
     static String alertKey(String raw) {
         String base = raw == null ? "" : raw.replaceAll("[^A-Za-z0-9:_-]", "").trim();
+        // The same deadline reaches this app as "task:<space>:<id>:<millis>" from
+        // the server and as "<id>:<millis>" from the page. The space id has its
+        // own colons, so reduce any such key to the id and due moment; otherwise
+        // the two paths would post the same reminder twice.
+        String[] parts = base.split(":");
+        if (parts.length > 2 && parts[parts.length - 1].matches("\\d{10,}")) {
+            base = parts[parts.length - 2] + ":" + parts[parts.length - 1];
+        }
         return base.length() > 120 ? base.substring(0, 120) : base;
     }
 
@@ -793,8 +810,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Posts a deadline once: the page and the alarm can race, and only one may win. */
+    static synchronized boolean postOnce(Context context, String key, String title, String body) {
+        if (key == null || key.isEmpty() || alreadyPosted(context, key)) return false;
+        if (!postReminder(context, key, title, body)) return false;
+        markPosted(context, key);
+        return true;
+    }
+
     /**
-     * The 15-minute check. Runs with the app closed; holds no state of its own.
+     * The closed-app check, and the exact deadline alarm. Holds no state of its own.
      *
      * The poll is a network round-trip and the system may freeze or kill the
      * process the moment onReceive returns, which cut the request off and left
@@ -805,8 +830,18 @@ public class MainActivity extends Activity {
     public static class AlertReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
-            final PendingResult pending = goAsync();
             final Context app = context.getApplicationContext();
+            // Book the next regular check before any network work starts. The
+            // system can kill this process mid-request, and that must not stop the
+            // chain until the person opens the app again.
+            AlertPoll.schedule(app);
+            if (intent != null && REMIND_ACTION.equals(intent.getAction())) {
+                String key = intent.getStringExtra(EXTRA_KEY);
+                String title = intent.getStringExtra(EXTRA_TITLE);
+                if (key != null && !key.isEmpty()) postOnce(app, alertKey(key), title, "");
+                return;
+            }
+            final PendingResult pending = goAsync();
             PowerManager.WakeLock lock = null;
             try {
                 PowerManager power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
@@ -821,9 +856,6 @@ public class MainActivity extends Activity {
             AlertPoll.poll(app, new Runnable() {
                 @Override
                 public void run() {
-                    // The alarm is one-shot, so the next tick is booked here. A
-                    // repeating inexact alarm is not delivered in Doze at all.
-                    AlertPoll.schedule(app);
                     try {
                         if (held != null && held.isHeld()) held.release();
                     } catch (Exception ignored) {
@@ -835,7 +867,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Re-arms the alarm after a reboot or an app update; repeating alarms do not survive either. */
+    /** Re-arms the alarms after a reboot or an app update; the system drops them on both. */
     public static class BootReceiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -844,6 +876,7 @@ public class MainActivity extends Activity {
             if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                     || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
                 AlertPoll.schedule(context);
+                AlertPoll.restoreReminders(context);
             }
         }
     }
@@ -894,6 +927,126 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
                 // nothing to cancel
             }
+        }
+
+        /** One exact alarm per deadline, posted even when the app is not running. */
+        static void setAlarm(Context context, String key, String title, long at) {
+            try {
+                if (key.isEmpty() || at <= System.currentTimeMillis() + 1000L) return;
+                if (alreadyPosted(context, key)) return;
+                AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                if (alarms == null) return;
+                Intent remind = new Intent(context, AlertReceiver.class).setAction(REMIND_ACTION);
+                remind.putExtra(EXTRA_KEY, key);
+                remind.putExtra(EXTRA_TITLE, title == null ? "" : title);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+                PendingIntent pending = PendingIntent.getBroadcast(context, key.hashCode(), remind, flags);
+                boolean exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms();
+                if (exact) {
+                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending);
+                } else {
+                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending);
+                }
+            } catch (Exception ignored) {
+                // The five-minute poll still covers it.
+            }
+        }
+
+        static void cancelAlarm(Context context, String key) {
+            try {
+                Intent remind = new Intent(context, AlertReceiver.class).setAction(REMIND_ACTION);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+                PendingIntent pending = PendingIntent.getBroadcast(context, key.hashCode(), remind, flags);
+                AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                if (alarms != null) alarms.cancel(pending);
+            } catch (Exception ignored) {
+                // nothing to cancel
+            }
+        }
+
+        /**
+         * The page's list of deadlines: book one exact alarm each, and drop the ones
+         * it no longer lists (a completed, edited or deleted task).
+         */
+        static void syncReminders(Context context, String json) {
+            org.json.JSONArray items;
+            try {
+                items = new org.json.JSONArray(json == null ? "[]" : json);
+            } catch (Exception bad) {
+                return;
+            }
+            SharedPreferences prefs = alertPrefs(context);
+            java.util.Set<String> before = new java.util.HashSet<>(
+                    prefs.getStringSet(REMIND_LIST, java.util.Collections.<String>emptySet()));
+            java.util.Set<String> now = new java.util.HashSet<>();
+            org.json.JSONArray keep = new org.json.JSONArray();
+            long limit = System.currentTimeMillis() + 24L * 60 * 60 * 1000;
+            for (int i = 0; i < items.length(); i++) {
+                org.json.JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                String key = alertKey(item.optString("id"));
+                long at = item.optLong("dueAt", 0L);
+                String title = item.optString("title");
+                if (key.isEmpty() || at <= System.currentTimeMillis() || at > limit) continue;
+                if (alreadyPosted(context, key)) continue;
+                setAlarm(context, key, title, at);
+                now.add(key);
+                try {
+                    org.json.JSONObject entry = new org.json.JSONObject();
+                    entry.put("id", key);
+                    entry.put("dueAt", at);
+                    entry.put("title", title);
+                    keep.put(entry);
+                } catch (Exception ignored) {
+                    // A value that cannot be stored only skips the reboot copy.
+                }
+            }
+            for (String old : before) {
+                if (!now.contains(old)) cancelAlarm(context, old);
+            }
+            prefs.edit()
+                    .putStringSet(REMIND_LIST, now)
+                    .putString(REMIND_LIST + "_json", keep.toString())
+                    .apply();
+        }
+
+        /** Puts the saved exact alarms back after a reboot or an app update. */
+        static void restoreReminders(Context context) {
+            String json = alertPrefs(context).getString(REMIND_LIST + "_json", "");
+            if (json.isEmpty()) return;
+            try {
+                org.json.JSONArray items = new org.json.JSONArray(json);
+                long now = System.currentTimeMillis();
+                java.util.Set<String> keys = new java.util.HashSet<>();
+                org.json.JSONArray keep = new org.json.JSONArray();
+                for (int i = 0; i < items.length(); i++) {
+                    org.json.JSONObject item = items.optJSONObject(i);
+                    if (item == null) continue;
+                    String key = alertKey(item.optString("id"));
+                    long at = item.optLong("dueAt", 0L);
+                    if (key.isEmpty() || at <= now || alreadyPosted(context, key)) continue;
+                    setAlarm(context, key, item.optString("title"), at);
+                    keys.add(key);
+                    keep.put(item);
+                }
+                alertPrefs(context).edit()
+                        .putStringSet(REMIND_LIST, keys)
+                        .putString(REMIND_LIST + "_json", keep.toString())
+                        .apply();
+            } catch (Exception ignored) {
+                // A corrupt copy only loses the exact alarms; the poll still runs.
+            }
+        }
+
+        /** Sign-out must not leave arms that could announce this account's tasks. */
+        static void cancelReminders(Context context) {
+            SharedPreferences prefs = alertPrefs(context);
+            java.util.Set<String> keys = new java.util.HashSet<>(
+                    prefs.getStringSet(REMIND_LIST, java.util.Collections.<String>emptySet()));
+            for (String key : keys) cancelAlarm(context, key);
+            prefs.edit().remove(REMIND_LIST).remove(REMIND_LIST + "_json").apply();
         }
 
         /**
@@ -996,15 +1149,18 @@ public class MainActivity extends Activity {
                             // a later tick: a reminder that fires before its time is as
                             // wrong as one that never fires.
                             long dueAt = item.optLong("dueAt", 0L);
-                            if (dueAt > System.currentTimeMillis() + DUE_SLACK_MS) continue;
                             String key = alertKey(item.optString("id"));
-                            if (alreadyPosted(context, key)) continue;
+                            String title = item.optString("title");
+                            if (dueAt > System.currentTimeMillis() + DUE_SLACK_MS) {
+                                // Not due yet: book its exact minute so it does not
+                                // wait for a later five-minute tick.
+                                setAlarm(context, key, title, dueAt);
+                                continue;
+                            }
                             // Record the id only when the tray really took it: a
                             // failed post that still counted as posted was never
                             // retried, so the reminder was lost for good.
-                            if (postReminder(context, key, item.optString("title"), "")) {
-                                markPosted(context, key);
-                            } else {
+                            if (!postOnce(context, key, title, "")) {
                                 android.util.Log.w("PlannerAlerts", "post failed, will retry");
                             }
                         }
@@ -1051,14 +1207,11 @@ public class MainActivity extends Activity {
         public void notifyReminder(String id, String title, String body) {
             if (!onTrustedPage()) return;
             String key = alertKey(id);
-            if (alreadyPosted(MainActivity.this, key)) return;
             String safeTitle = title == null ? "" : title.replaceAll("[\\p{Cntrl}]", " ").trim();
             if (safeTitle.length() > 80) safeTitle = safeTitle.substring(0, 80);
             String safeBody = body == null ? "" : body.replaceAll("[\\p{Cntrl}]", " ").trim();
             if (safeBody.length() > 300) safeBody = safeBody.substring(0, 300);
-            if (postReminder(MainActivity.this, key, safeTitle, safeBody)) {
-                markPosted(MainActivity.this, key);
-            }
+            postOnce(MainActivity.this, key, safeTitle, safeBody);
         }
 
         /** Arms the closed-app check. Called once the planner is open and unlocked. */
@@ -1066,6 +1219,19 @@ public class MainActivity extends Activity {
         public boolean startAlerts() {
             if (!onTrustedPage()) return false;
             AlertPoll.schedule(MainActivity.this);
+            AlertPoll.restoreReminders(MainActivity.this);
+            return true;
+        }
+
+        /**
+         * Books one exact alarm per deadline the page can see, so a reminder lands
+         * at its due minute even after the app is swiped away. The list is JSON:
+         * [{id, dueAt, title}].
+         */
+        @JavascriptInterface
+        public boolean syncReminders(String json) {
+            if (!onTrustedPage()) return false;
+            AlertPoll.syncReminders(MainActivity.this, json);
             return true;
         }
 
@@ -1074,6 +1240,7 @@ public class MainActivity extends Activity {
         public boolean stopAlerts() {
             if (!onTrustedPage()) return false;
             AlertPoll.cancel(MainActivity.this);
+            AlertPoll.cancelReminders(MainActivity.this);
             AlertPoll.forgetSessionCookie(MainActivity.this);
             return true;
         }

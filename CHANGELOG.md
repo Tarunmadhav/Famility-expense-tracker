@@ -4,6 +4,24 @@ All notable changes to Family Finance Planner. Versions follow the Android
 `versionName`; the API version is separate and only moves when a route changes
 shape.
 
+## [2.9.4] - 2026-12-10
+
+Signed APK published for this version: `versionCode` 18, `versionName` 2.9.4.
+
+### Fixed
+
+- **A closed-app reminder now lands at its due minute.** The page hands the shell
+  every deadline it can see, and the shell books one exact alarm for each. A task due
+  at 15:45 now posts at 15:45 even after the app is swiped away; before this it waited
+  for the five-minute poll and could arrive five minutes late. The poll still runs as
+  the safety net and books any future deadline it finds.
+- **One deadline is announced once.** The server and the page used different id
+  shapes (`task:<space>:<id>:<millis>` and `<id>:<millis>`), so the same reminder
+  could be posted twice. The shell now reduces both to the task and its due moment.
+- **The poll chain survives a kill.** The next tick is booked before the network work
+  starts, so Android killing the process mid-request no longer stops reminders until
+  the app is opened again.
+
 ## [2.9.3] - 2026-12-09
 
 Signed APK published for this version: `versionCode` 17, `versionName` 2.9.3.

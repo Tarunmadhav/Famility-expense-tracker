@@ -1909,11 +1909,29 @@ function checkDueReminders() {
   if (S.view !== 'app' || S.locked || !S.db || !S.db.diary) return;
   armAlerts();
   const now = Date.now();
-  for (const item of deadlineItems(S.db.diary, now)) {
+  const items = deadlineItems(S.db.diary, now);
+  // Hand the shell the tasks this page can see. It books an exact alarm for each
+  // due moment, so the reminder still lands on time after the app is swiped away;
+  // the shell's five-minute poll alone would be late. Old shells ignore this.
+  try {
+    const bridge = window.AndroidBridge;
+    if (bridge && typeof bridge.syncReminders === 'function') {
+      const upcoming = items
+        .filter((item) => !item.allDay && !item.overdue)
+        .slice(0, 30)
+        .map((item) => ({ id: `${item.id}:${item.at}`, dueAt: item.at, title: `Task due at ${item.clock}` }));
+      bridge.syncReminders(JSON.stringify(upcoming));
+    }
+  } catch {
+    // Browser, or a shell build without the exact-alarm path.
+  }
+  for (const item of items) {
     // All-day tasks have no clock time to remind at, and overdue ones are already
     // in the strip — nobody needs a notification for a deadline that has passed.
     if (item.allDay || item.overdue) continue;
-    if (item.at - now > 15 * 60 * 1000) continue;
+    // Only announce once the due minute is here: the exact alarm booked above is
+    // what makes it arrive on time, not an early banner when the app opens.
+    if (item.at - now > 60 * 1000) continue;
     const key = `${item.id}:${item.at}`;
     if (remindedKeys.has(key)) continue;
     remindedKeys.add(key);
