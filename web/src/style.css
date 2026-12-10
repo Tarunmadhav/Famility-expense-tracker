@@ -241,7 +241,7 @@ input.search { flex: 1 1 220px; min-width: 160px; }
 .clockpart.on { color: var(--accent); background: var(--tint); }
 .clocksep { font-size: 30px; font-weight: 700; color: var(--mute); }
 .clockpick .face {
-  position: relative; width: min(320px, 82vw); aspect-ratio: 1 / 1;
+  position: relative; width: min(330px, 84vw); aspect-ratio: 1 / 1;
   margin: 10px auto 2px; border-radius: 50%; border: 1px solid var(--line);
   background: radial-gradient(circle at 50% 42%, var(--tint), transparent 72%), var(--card);
   container-type: size; touch-action: none;
@@ -249,9 +249,9 @@ input.search { flex: 1 1 220px; min-width: 160px; }
 }
 .clockpick .face[data-mode="hour"] .lbl { display: none; }
 .clockpick .num {
-  position: absolute; width: 13cqw; height: 13cqw; margin: -6.5cqw 0 0 -6.5cqw; padding: 0;
+  position: absolute; z-index: 3; width: 12cqw; height: 12cqw; margin: -6cqw 0 0 -6cqw; padding: 0;
   border-radius: 50%; display: grid; place-items: center; font: inherit;
-  font-size: 4.3cqw; font-weight: 600; color: var(--ink); background: none; border: 0;
+  font-size: 4.1cqw; font-weight: 600; color: var(--ink); background: none; border: 0;
 }
 .clockpick .num.in { font-size: 4cqw; color: var(--mute); }
 .clockpick .num.on {
@@ -261,7 +261,7 @@ input.search { flex: 1 1 220px; min-width: 160px; }
 /* Minute ring: a mark for every minute, a label at every five, the chosen minute
    lit, and a hand that follows the finger. Marks never take the tap. */
 .clockpick .tick {
-  position: absolute; width: 1.6cqw; height: 1.6cqw; margin: -0.8cqw 0 0 -0.8cqw;
+  position: absolute; z-index: 0; width: 1.6cqw; height: 1.6cqw; margin: -0.8cqw 0 0 -0.8cqw;
   border-radius: 50%; background: var(--mute); opacity: .35; pointer-events: none;
 }
 .clockpick .tick.big { width: 2.4cqw; height: 2.4cqw; margin: -1.2cqw 0 0 -1.2cqw; opacity: .6; }
@@ -270,18 +270,23 @@ input.search { flex: 1 1 220px; min-width: 160px; }
   background: var(--accent); opacity: 1;
 }
 .clockpick .lbl {
-  position: absolute; transform: translate(-50%, -50%); font-size: 4.4cqw; font-weight: 600;
+  position: absolute; z-index: 2; transform: translate(-50%, -50%); font-size: 4.4cqw; font-weight: 600;
   color: var(--mute); font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .clockpick .lbl.on { color: var(--accent); font-weight: 700; }
+/* The hand reaches the lit mark, so its own label would sit under the line; the
+   time in the header already shows the value. */
+.clockpick .face[data-mode="minute"] .lbl.on { visibility: hidden; }
 .clockpick .hand {
-  position: absolute; left: calc(50% - .9cqw); bottom: 50%; width: 1.8cqw; height: 38%;
+  position: absolute; z-index: 1; left: calc(50% - .8cqw); bottom: 50%; width: 1.6cqw; height: 44%;
   background: var(--accent); border-radius: 1cqw 1cqw 0 0; transform-origin: 50% 100%;
   transition: transform .12s ease-out; pointer-events: none;
 }
+/* On the hour ring the hand stays short, so it never sits over a number. */
+.clockpick .face[data-mode="hour"] .hand { display: none; }
 .clockpick .face.drag .hand { transition: none; }
 .clockpick .pin {
-  position: absolute; left: 50%; top: 50%; width: 4.4cqw; height: 4.4cqw;
+  position: absolute; z-index: 2; left: 50%; top: 50%; width: 4.4cqw; height: 4.4cqw;
   margin: -2.2cqw 0 0 -2.2cqw; border-radius: 50%; background: var(--accent);
   pointer-events: none;
 }

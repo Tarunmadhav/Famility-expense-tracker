@@ -758,12 +758,12 @@ export function clockHtml(hour, minute, mode) {
     ticks += `<span class="tick${v % 5 === 0 ? ' big' : ''}${lit ? ' on' : ''}" style="${place(v, 60, 47)}"></span>`;
   }
   for (let v = 0; v < 60; v += 5) {
-    labels += `<span class="lbl${v === m ? ' on' : ''}" style="${place(v, 60, 37)}">${two(v)}</span>`;
+    labels += `<span class="lbl${v === m ? ' on' : ''}" style="${place(v, 60, 38)}">${two(v)}</span>`;
   }
   if (mode === 'hour') {
     for (let v = 0; v < 24; v += 1) {
       const outer = v >= 12;
-      hours += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, 12, outer ? 41 : 27)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
+      hours += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, 12, outer ? 43 : 29)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
     }
   }
   // No data-act on the backdrop: the minute ring answers its own taps, and the
