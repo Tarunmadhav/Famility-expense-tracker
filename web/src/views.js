@@ -734,8 +734,12 @@ export function formHtml(collection, record, isNew) {
 
 /**
  * The dial the due-time button opens. Hour first (00-11 on the inner ring, 12-23
- * on the outer one), then minutes in fives, with a step button for the odd minute
- * so a 22:12 reminder stays 22:12. Pure markup: the app wires the taps.
+ * on the outer one), then minutes, one mark for each. Pure markup: the app wires
+ * the taps.
+ *
+ * Every position is a percentage of the face, so the dial shrinks with the phone
+ * without the numbers drifting off the ring, and the face carries one hand that
+ * the app turns while the finger drags. Nothing here is rebuilt on a tap.
  */
 export function clockHtml(hour, minute, mode) {
   const h = Number.isInteger(hour) ? ((hour % 24) + 24) % 24 : 0;
@@ -743,36 +747,41 @@ export function clockHtml(hour, minute, mode) {
   const two = (n) => String(n).padStart(2, '0');
   const place = (index, count, radius) => {
     const a = (index / count) * 2 * Math.PI;
-    return `left:calc(50% + ${(Math.sin(a) * radius).toFixed(1)}px);top:calc(50% - ${(Math.cos(a) * radius).toFixed(1)}px)`;
+    return `left:${(50 + Math.sin(a) * radius).toFixed(2)}%;top:${(50 - Math.cos(a) * radius).toFixed(2)}%`;
   };
-  let face = '';
+  const angle = mode === 'hour' ? (h % 12) * 30 + m * 0.5 : m * 6;
+  let ticks = '';
+  let labels = '';
+  let hours = '';
+  for (let v = 0; v < 60; v += 1) {
+    const lit = mode === 'minute' && v === m;
+    ticks += `<span class="tick${v % 5 === 0 ? ' big' : ''}${lit ? ' on' : ''}" style="${place(v, 60, 47)}"></span>`;
+  }
+  for (let v = 0; v < 60; v += 5) {
+    labels += `<span class="lbl${v === m ? ' on' : ''}" style="${place(v, 60, 38)}">${two(v)}</span>`;
+  }
   if (mode === 'hour') {
     for (let v = 0; v < 24; v += 1) {
       const outer = v >= 12;
-      face += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, 12, outer ? 108 : 70)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
-    }
-  } else {
-    // Every minute, not just the fives: sixty marks round the ring, with a label
-    // at each five. The tap position sets the minute, so any value is reachable.
-    for (let v = 0; v < 60; v += 1) {
-      face += `<span class="tick${v % 5 === 0 ? ' big' : ''}${v === m ? ' on' : ''}" style="${place(v, 60, 122)}"></span>`;
-    }
-    for (let v = 0; v < 60; v += 5) {
-      face += `<span class="lbl${v === m ? ' on' : ''}" style="${place(v, 60, 98)}">${two(v)}</span>`;
+      hours += `<button type="button" class="num${outer ? ' out' : ' in'}${v === h ? ' on' : ''}" style="${place(v % 12, 12, outer ? 43 : 29)}" data-act="clock-pick" data-v="${v}">${two(v)}</button>`;
     }
   }
   // No data-act on the backdrop: the minute ring answers its own taps, and the
   // Cancel button is the deliberate way out.
-  return `<div class="modal"><div class="box clockpick" data-stop="1" style="max-width:360px">
+  return `<div class="modal"><div class="box clockpick" data-stop="1">
     <h2 style="margin:0 0 2px">Set time</h2>
     <div class="clockhead">
       <button type="button" class="clockpart${mode === 'hour' ? ' on' : ''}" data-act="clock-part" data-mode="hour">${two(h)}</button>
       <span class="clocksep">:</span>
       <button type="button" class="clockpart${mode === 'minute' ? ' on' : ''}" data-act="clock-part" data-mode="minute">${two(m)}</button>
     </div>
-    <p class="mut" style="margin:0 0 8px">${mode === 'hour' ? 'Tap the hour' : 'Tap the minutes'}</p>
-    <div class="face" data-mode="${mode}">${face}</div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+    <div class="face" data-mode="${mode}">
+      <span class="hand" style="transform:rotate(${angle.toFixed(1)}deg)" aria-hidden="true"></span>
+      <span class="pin" aria-hidden="true"></span>
+      ${ticks}${labels}${hours}
+    </div>
+    <p class="mut clockhint">${mode === 'hour' ? 'Tap the hour' : 'Tap or drag to the minute'}</p>
+    <div class="clockfoot">
       <button type="button" class="btn g" data-act="clock-cancel">Cancel</button>
       <button type="button" class="btn" data-act="clock-ok">OK</button>
     </div></div></div>`;

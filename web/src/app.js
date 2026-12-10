@@ -807,6 +807,29 @@ function clockSlot() {
   return slot;
 }
 
+/**
+ * Moves only what a new minute changes: the lit mark, the lit label, the hand and
+ * the minute in the header. Rebuilding the sixty marks on every tap made the dial
+ * stutter in the phone's WebView, so the marks are built once and then repainted.
+ */
+function paintMinute(value) {
+  const slot = document.getElementById('clocksheet');
+  if (!slot) return;
+  const marks = slot.querySelectorAll('.tick');
+  if (marks[value]) {
+    const old = slot.querySelector('.tick.on');
+    if (old) old.classList.remove('on');
+    marks[value].classList.add('on');
+  }
+  slot.querySelectorAll('.lbl').forEach((label, index) => {
+    label.classList.toggle('on', index * 5 === value);
+  });
+  const hand = slot.querySelector('.hand');
+  if (hand) hand.style.transform = `rotate(${value * 6}deg)`;
+  const part = slot.querySelector('.clockpart[data-mode="minute"]');
+  if (part) part.textContent = String(value).padStart(2, '0');
+}
+
 /** Paints the clock dial over the form and wires the minute ring. */
 function renderClock() {
   if (!S.clock) return;
@@ -814,19 +837,44 @@ function renderClock() {
   slot.innerHTML = views.clockHtml(S.clock.hour, S.clock.minute, S.clock.mode);
   const face = slot.querySelector('.face');
   if (!face || face.getAttribute('data-mode') !== 'minute') return;
-  // The minute ring reads the angle of the tap, so every minute is reachable; the
-  // labels every five are only a guide.
-  face.addEventListener('click', (event) => {
-    if (!S.clock || event.target.closest('[data-act]')) return;
+  // The ring reads the angle of the finger, so every minute is reachable: a tap
+  // picks one, and a drag slides the hand round without lifting.
+  let dragging = false;
+  const pick = (event) => {
+    if (!S.clock) return;
     const box = face.getBoundingClientRect();
     const dx = event.clientX - (box.left + box.width / 2);
     const dy = event.clientY - (box.top + box.height / 2);
-    if (Math.hypot(dx, dy) < 14) return;
+    if (Math.hypot(dx, dy) < box.width * 0.1) return;
     let angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
     if (angle < 0) angle += 360;
-    S.clock.minute = Math.round(angle / 6) % 60;
-    renderClock();
+    const minute = Math.round(angle / 6) % 60;
+    if (minute === S.clock.minute) return;
+    S.clock.minute = minute;
+    paintMinute(minute);
+  };
+  face.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('[data-act]')) return;
+    dragging = true;
+    face.classList.add('drag');
+    try {
+      face.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // No pointer capture: the drag still works while the finger stays on the face.
+    }
+    pick(event);
   });
+  face.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    event.preventDefault();
+    pick(event);
+  });
+  const stopDrag = () => {
+    dragging = false;
+    face.classList.remove('drag');
+  };
+  face.addEventListener('pointerup', stopDrag);
+  face.addEventListener('pointercancel', stopDrag);
 }
 
 /** Closes only the dial; the form underneath stays exactly as it was. */
